@@ -29,13 +29,38 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
   @override
   Widget build(BuildContext context) {
     final menuItems = ref.watch(menuProvider);
+    final collections = ref.watch(menuCollectionsProvider);
     final settings = ref.watch(settingsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final categories = ['All', ...menuItems.map((e) => e.category).toSet()];
+    final hiddenCollectionsLower = {
+      for (final c in collections)
+        if (!c.isActive) c.name.trim().toLowerCase(),
+    };
+    final visibleMenuItems = menuItems
+        .where((item) => !hiddenCollectionsLower.contains(item.category.trim().toLowerCase()))
+        .toList();
 
-    final filteredItems = menuItems.where((item) {
-      if (_selectedCategory != 'All' && item.category != _selectedCategory) {
+    final orderedCategories = <String>[];
+    final seenLower = <String>{};
+    for (final col in collections) {
+      if (col.isActive && seenLower.add(col.name.trim().toLowerCase())) {
+        if (visibleMenuItems.any((e) => e.category.trim().toLowerCase() == col.name.trim().toLowerCase())) {
+          orderedCategories.add(col.name);
+        }
+      }
+    }
+    for (final item in visibleMenuItems) {
+      if (seenLower.add(item.category.trim().toLowerCase())) {
+        orderedCategories.add(item.category);
+      }
+    }
+
+    final categories = ['All', ...orderedCategories];
+    final activeCategory = categories.contains(_selectedCategory) ? _selectedCategory : 'All';
+
+    final filteredItems = visibleMenuItems.where((item) {
+      if (activeCategory != 'All' && item.category != activeCategory) {
         return false;
       }
       if (_vegOnly && !item.isVeg) {
@@ -235,7 +260,7 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 child: Row(
                   children: categories.map((cat) {
-                    final isSelected = _selectedCategory == cat;
+                    final isSelected = activeCategory == cat;
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(

@@ -49,16 +49,40 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   @override
   Widget build(BuildContext context) {
     final allMenu = ref.watch(menuProvider);
+    final collections = ref.watch(menuCollectionsProvider);
     final orders = ref.watch(ordersProvider);
     final order = orders[widget.tableNumber];
     final settings = ref.watch(settingsProvider);
     final tables = ref.watch(tablesProvider);
     final currentTable = tables.where((t) => t.tableNumber == widget.tableNumber).firstOrNull;
 
-    final categories = ['All', ...allMenu.map((m) => m.category).toSet()];
+    final hiddenCollectionsLower = {
+      for (final c in collections)
+        if (!c.isActive) c.name.trim().toLowerCase(),
+    };
+    final visibleMenu = allMenu
+        .where((m) => !hiddenCollectionsLower.contains(m.category.trim().toLowerCase()))
+        .toList();
 
-    final filteredMenu = allMenu.where((item) {
-      final matchesCategory = _selectedCategory == 'All' || item.category == _selectedCategory;
+    final orderedCategories = <String>[];
+    final seenLower = <String>{};
+    for (final c in collections) {
+      if (c.isActive && seenLower.add(c.name.trim().toLowerCase())) {
+        if (visibleMenu.any((m) => m.category.trim().toLowerCase() == c.name.trim().toLowerCase())) {
+          orderedCategories.add(c.name);
+        }
+      }
+    }
+    for (final m in visibleMenu) {
+      if (seenLower.add(m.category.trim().toLowerCase())) {
+        orderedCategories.add(m.category);
+      }
+    }
+    final categories = ['All', ...orderedCategories];
+    final activeCategory = categories.contains(_selectedCategory) ? _selectedCategory : 'All';
+
+    final filteredMenu = visibleMenu.where((item) {
+      final matchesCategory = activeCategory == 'All' || item.category == activeCategory;
       final matchesSearch = item.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
           item.sku.toLowerCase().contains(_searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
@@ -221,7 +245,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: categories.map((cat) {
-                              final isSelected = _selectedCategory == cat;
+                              final isSelected = activeCategory == cat;
                               return Padding(
                                 padding: const EdgeInsets.only(right: 6),
                                 child: ChoiceChip(

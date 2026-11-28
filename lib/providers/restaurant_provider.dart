@@ -481,6 +481,7 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
 
   void addItem(MenuItem item) {
     state = [...state, item];
+    ref.read(menuCollectionsProvider.notifier).ensureCollectionExists(item.category);
     if (SupabaseService.isInitialized) {
       SupabaseService.upsertMenuItem(item);
     }
@@ -491,9 +492,25 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
       for (final item in state)
         if (item.id == updated.id) updated else item,
     ];
+    ref.read(menuCollectionsProvider.notifier).ensureCollectionExists(updated.category);
     if (SupabaseService.isInitialized) {
       SupabaseService.upsertMenuItem(updated);
     }
+  }
+
+  /// Updates the category label of all menu items belonging to [oldCategory] locally.
+  void reassignCategory(String oldCategory, String newCategory) {
+    final oldKey = oldCategory.trim().toLowerCase();
+    final target = newCategory.trim();
+    if (oldKey.isEmpty || target.isEmpty) return;
+
+    state = [
+      for (final item in state)
+        if (item.category.trim().toLowerCase() == oldKey)
+          item.copyWith(category: target)
+        else
+          item,
+    ];
   }
 
   void deleteItem(String id) {
@@ -582,6 +599,250 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
 }
 
 final menuProvider = NotifierProvider<MenuNotifier, List<MenuItem>>(MenuNotifier.new);
+
+// --- 3B. MANAGEABLE MENU COLLECTIONS / CATEGORIES PROVIDER ---
+class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
+  @override
+  List<MenuCollection> build() {
+    if (SupabaseService.isInitialized) return [];
+    const defaults = [
+      'Starters',
+      'Main Course',
+      'Breads',
+      'Rice',
+      'Desserts',
+      'Packaged Snacks',
+      'Beverages',
+    ];
+    return [
+      for (int i = 0; i < defaults.length; i++)
+        MenuCollection(
+          id: 'col_${i + 1}',
+          name: defaults[i],
+          displayOrder: i,
+          isActive: true,
+        ),
+    ];
+  }
+
+  /// Ensures [categoryName] exists in state (used when adding/editing menu items).
+  void ensureCollectionExists(String categoryName) {
+    final trimmed = categoryName.trim();
+    if (trimmed.isEmpty) return;
+    final exists = state.any((c) => c.name.trim().toLowerCase() == trimmed.toLowerCase());
+    if (exists) return;
+
+    final created = MenuCollection(
+      id: _uuid.v4(),
+      name: trimmed,
+      displayOrder: state.length,
+      isActive: true,
+    );
+    state = [...state, created];
+    if (SupabaseService.isInitialized) {
+      SupabaseService.upsertMenuCategory(created);
+    }
+  }
+
+  Future<({bool success, String? message})> addCollection(
+    String name, {
+    bool isActive = true,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      return (success: false, message: 'Collection name cannot be empty.');
+    }
+    if (state.any((c) => c.name.trim().toLowerCase() == trimmed.toLowerCase())) {
+      return (success: false, message: 'Collection "$trimmed" already exists.');
+    }
+
+    final created = MenuCollection(
+      id: _uuid.v4(),
+      name: trimmed,
+      displayOrder: state.length,
+      isActive: isActive,
+    );
+    state = [...state, created];
+
+    if (SupabaseService.isInitialized) {
+      final res = await SupabaseService.upsertMenuCategory(created);
+      if (!res.success && res.error != null) {
+        return (success: true, message: 'Saved locally (Cloud sync warning: ${res.error})');
+      }
+    }
+    return (success: true, message: null);
+  }
+
+  Future<({bool success, String? message})> renameCollection(
+    String id,
+    String newName,
+  ) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) {
+      return (success: false, message: 'Collection name cannot be empty.');
+    }
+
+    final existing = state.where((c) => c.id == id).firstOrNull;
+    if (existing == null) {
+      return (success: false, message: 'Collection not found.');
+    }
+
+    final collision = state.any(
+      (c) => c.id != id && c.name.trim().toLowerCase() == trimmed.toLowerCase(),
+    );
+    if (collision) {
+      return (success: false, message: 'Another collection named "$trimmed" already exists.');
+    }
+
+    final oldName = existing.name;
+    state = [
+      for (final col in state)
+        if (col.id == id) col.copyWith(name: trimmed) else col,
+    ];
+
+    // Cascade rename to all menu items belonging to the old collection
+    ref.read(menuProvider.notifier).reassignCategory(oldName, trimmed);
+
+    if (SupabaseService.isInitialized) {
+      final res = await SupabaseService.renameMenuCategory(
+        id: id,
+        oldName: oldName,
+        newName: trimmed,
+      );
+      if (!res.success && res.error != null) {
+        return (success: true, message: 'Renamed locally (Cloud sync warning: ${res.error})');
+      }
+    }
+    return (success: true, message: null);
+  }
+
+  Future<({bool success, String? message})> toggleCollectionActive(String id) async {
+    MenuCollection? updated;
+    state = [
+      for (final col in state)
+        if (col.id == id) (updated = col.copyWith(isActive: !col.isActive)) else col,
+    ];
+    if (updated != null && SupabaseService.isInitialized) {
+      final res = await SupabaseService.upsertMenuCategory(updated);
+      if (!res.success && res.error != null) {
+        return (success: true, message: 'Updated locally (Cloud sync warning: ${res.error})');
+      }
+    }
+    return (success: true, message: null);
+  }
+
+  Future<void> reorderCollections(int oldIndex, int newIndex, {bool adjustForRemoval = false}) async {
+    if (oldIndex < 0 || oldIndex >= state.length) return;
+    final list = [...state];
+    if (adjustForRemoval && newIndex > oldIndex) newIndex -= 1;
+    if (newIndex < 0 || newIndex >= list.length) return;
+
+    final moved = list.removeAt(oldIndex);
+    list.insert(newIndex, moved);
+
+    final reindexed = [
+      for (int i = 0; i < list.length; i++) list[i].copyWith(displayOrder: i),
+    ];
+    state = reindexed;
+
+    if (SupabaseService.isInitialized) {
+      await SupabaseService.updateMenuCategoriesOrder(reindexed);
+    }
+  }
+
+  Future<void> moveCollection(String id, int delta) async {
+    final idx = state.indexWhere((c) => c.id == id);
+    if (idx == -1) return;
+    final targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= state.length) return;
+
+    final list = [...state];
+    final item = list.removeAt(idx);
+    list.insert(targetIdx, item);
+
+    final reindexed = [
+      for (int i = 0; i < list.length; i++) list[i].copyWith(displayOrder: i),
+    ];
+    state = reindexed;
+
+    if (SupabaseService.isInitialized) {
+      await SupabaseService.updateMenuCategoriesOrder(reindexed);
+    }
+  }
+
+  Future<({bool success, String? message})> deleteCollection(
+    String id, {
+    String? reassignTo,
+  }) async {
+    final existing = state.where((c) => c.id == id).firstOrNull;
+    if (existing == null) {
+      return (success: false, message: 'Collection not found.');
+    }
+
+    final itemCount = ref
+        .read(menuProvider)
+        .where((m) => m.category.trim().toLowerCase() == existing.name.trim().toLowerCase())
+        .length;
+
+    if (itemCount > 0 && (reassignTo == null || reassignTo.trim().isEmpty)) {
+      return (
+        success: false,
+        message: 'Select a target collection to move $itemCount item(s) before deleting.',
+      );
+    }
+
+    if (reassignTo != null && reassignTo.trim().isNotEmpty) {
+      ref.read(menuProvider.notifier).reassignCategory(existing.name, reassignTo.trim());
+    }
+
+    final remaining = state.where((c) => c.id != id).toList();
+    state = [
+      for (int i = 0; i < remaining.length; i++) remaining[i].copyWith(displayOrder: i),
+    ];
+
+    if (SupabaseService.isInitialized) {
+      final res = await SupabaseService.deleteMenuCategory(
+        id: id,
+        oldName: existing.name,
+        reassignTo: reassignTo?.trim(),
+      );
+      if (!res.success && res.error != null) {
+        return (success: true, message: 'Deleted locally (Cloud sync warning: ${res.error})');
+      }
+    }
+    return (success: true, message: null);
+  }
+
+  Future<void> syncWithCloud() async {
+    final cloudCategories = await SupabaseService.fetchMenuCategories();
+    if (cloudCategories == null) return;
+
+    // Preserve any category names present on menu items that aren't yet in menu_categories
+    final merged = [...cloudCategories];
+    final menuItems = ref.read(menuProvider);
+    for (final item in menuItems) {
+      final catName = item.category.trim();
+      if (catName.isEmpty) continue;
+      final exists = merged.any((c) => c.name.trim().toLowerCase() == catName.toLowerCase());
+      if (!exists) {
+        merged.add(
+          MenuCollection(
+            id: _uuid.v4(),
+            name: catName,
+            displayOrder: merged.length,
+            isActive: true,
+          ),
+        );
+      }
+    }
+
+    merged.sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+    state = merged;
+  }
+}
+
+final menuCollectionsProvider =
+    NotifierProvider<MenuCollectionsNotifier, List<MenuCollection>>(MenuCollectionsNotifier.new);
 
 // --- 4. ORDERS & CART PROVIDER ---
 class OrdersNotifier extends Notifier<Map<String, Order>> {
@@ -1237,7 +1498,7 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
     if (role == StaffRole.kitchen) avatar = '👨‍🍳';
 
     final newStaff = StaffMember(
-      id: 's_${DateTime.now().millisecondsSinceEpoch}',
+      id: _uuid.v4(),
       name: name,
       role: role,
       pin: pin,
@@ -1343,7 +1604,9 @@ Future<void> syncAllCloudData(WidgetRef ref) async {
   if (!SupabaseService.isInitialized) return;
   await Future.wait([
     ref.read(settingsProvider.notifier).syncWithCloud(),
-    ref.read(menuProvider.notifier).syncWithCloud(),
+    ref.read(menuProvider.notifier).syncWithCloud().then(
+      (_) => ref.read(menuCollectionsProvider.notifier).syncWithCloud(),
+    ),
     ref.read(customersProvider.notifier).syncWithCloud(),
     ref.read(ledgerProvider.notifier).syncWithCloud(),
     ref.read(tablesProvider.notifier).syncWithCloud(),

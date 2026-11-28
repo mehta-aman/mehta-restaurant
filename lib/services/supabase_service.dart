@@ -322,6 +322,145 @@ class SupabaseService {
     }
   }
 
+  // --- 2B. MENU COLLECTIONS / CATEGORIES (Cloud Sync) ---
+  static Future<List<MenuCollection>?> fetchMenuCategories() async {
+    if (!isInitialized) return null;
+    try {
+      final data = await _client!
+          .from('menu_categories')
+          .select()
+          .order('display_order', ascending: true)
+          .order('name', ascending: true);
+      final List<MenuCollection> categories = [];
+      for (final row in data) {
+        categories.add(
+          MenuCollection(
+            id: row['id']?.toString() ?? '',
+            name: row['name']?.toString() ?? '',
+            displayOrder: (row['display_order'] as num?)?.toInt() ?? 0,
+            isActive: row['is_active'] as bool? ?? true,
+          ),
+        );
+      }
+      return categories;
+    } catch (e) {
+      debugPrint('Error fetching menu categories from Supabase: $e');
+      return null;
+    }
+  }
+
+  static Future<({bool success, String? error})> upsertMenuCategory(MenuCollection collection) async {
+    if (!isInitialized) return (success: false, error: null);
+    try {
+      await _client!.from('menu_categories').upsert({
+        'id': collection.id,
+        'name': collection.name,
+        'display_order': collection.displayOrder,
+        'is_active': collection.isActive,
+      }, onConflict: 'id');
+      return (success: true, error: null);
+    } on PostgrestException catch (e) {
+      debugPrint('Error upserting menu category: ${e.message}');
+      return (success: false, error: e.message);
+    } catch (e) {
+      debugPrint('Error upserting menu category: $e');
+      return (success: false, error: e.toString());
+    }
+  }
+
+  static Future<({bool success, String? error})> updateMenuCategoriesOrder(
+    List<MenuCollection> collections,
+  ) async {
+    if (!isInitialized) return (success: false, error: null);
+    try {
+      final rows = [
+        for (int i = 0; i < collections.length; i++)
+          {
+            'id': collections[i].id,
+            'name': collections[i].name,
+            'display_order': i,
+            'is_active': collections[i].isActive,
+          },
+      ];
+      if (rows.isNotEmpty) {
+        await _client!.from('menu_categories').upsert(rows, onConflict: 'id');
+      }
+      return (success: true, error: null);
+    } on PostgrestException catch (e) {
+      debugPrint('Error updating menu category order: ${e.message}');
+      return (success: false, error: e.message);
+    } catch (e) {
+      debugPrint('Error updating menu category order: $e');
+      return (success: false, error: e.toString());
+    }
+  }
+
+  static Future<({bool success, String? error})> renameMenuCategory({
+    required String id,
+    required String oldName,
+    required String newName,
+  }) async {
+    if (!isInitialized) return (success: false, error: null);
+    try {
+      await _client!.rpc('rename_menu_category', params: {
+        'p_category_id': id,
+        'p_old_name': oldName,
+        'p_new_name': newName,
+      });
+      return (success: true, error: null);
+    } catch (_) {
+      try {
+        await _client!.from('menu_items').update({
+          'category': newName,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('category', oldName);
+        await _client!.from('menu_categories').update({
+          'name': newName,
+        }).eq('id', id);
+        return (success: true, error: null);
+      } on PostgrestException catch (e) {
+        debugPrint('Error renaming menu category: ${e.message}');
+        return (success: false, error: e.message);
+      } catch (e) {
+        debugPrint('Error renaming menu category: $e');
+        return (success: false, error: e.toString());
+      }
+    }
+  }
+
+  static Future<({bool success, String? error})> deleteMenuCategory({
+    required String id,
+    required String oldName,
+    String? reassignTo,
+  }) async {
+    if (!isInitialized) return (success: false, error: null);
+    try {
+      await _client!.rpc('delete_menu_category_and_reassign', params: {
+        'p_category_id': id,
+        'p_old_name': oldName,
+        'p_target_category': reassignTo,
+      });
+      return (success: true, error: null);
+    } catch (_) {
+      try {
+        if (reassignTo != null && reassignTo.isNotEmpty) {
+          await _client!.from('menu_items').update({
+            'category': reassignTo,
+            'updated_at': DateTime.now().toIso8601String(),
+          }).eq('category', oldName);
+        }
+        await _client!.from('menu_categories').delete().eq('id', id);
+        return (success: true, error: null);
+      } on PostgrestException catch (e) {
+        debugPrint('Error deleting menu category: ${e.message}');
+        return (success: false, error: e.message);
+      } catch (e) {
+        debugPrint('Error deleting menu category: $e');
+        return (success: false, error: e.toString());
+      }
+    }
+  }
+
   // --- 3. CUSTOMERS (Cloud Sync) ---
   static Future<List<Customer>?> fetchCustomers() async {
     if (!isInitialized) return null;

@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import '../staff/staff_switch_dialog.dart';
+import 'manage_collections_dialog.dart';
 
 class MenuManagementScreen extends ConsumerStatefulWidget {
   const MenuManagementScreen({super.key});
@@ -25,9 +26,43 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
     super.dispose();
   }
 
+  bool _requireMenuEditAccess(BuildContext context, StaffMember currentStaff, String actionLabel) {
+    if (currentStaff.canEditMenu) return true;
+    showDialog(
+      context: context,
+      builder: (_) => const StaffSwitchDialog(),
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('🔒 Manager PIN required to $actionLabel! Current: ${currentStaff.roleDisplayName}'),
+        backgroundColor: Colors.orange.shade800,
+      ),
+    );
+    return false;
+  }
+
+  List<String> _buildOrderedCollectionNames(List<MenuItem> allMenu, List<MenuCollection> collections) {
+    final ordered = <String>[];
+    final seenLower = <String>{};
+    for (final col in collections) {
+      final name = col.name.trim();
+      if (name.isNotEmpty && seenLower.add(name.toLowerCase())) {
+        ordered.add(name);
+      }
+    }
+    for (final item in allMenu) {
+      final name = item.category.trim();
+      if (name.isNotEmpty && seenLower.add(name.toLowerCase())) {
+        ordered.add(name);
+      }
+    }
+    return ordered;
+  }
+
   @override
   Widget build(BuildContext context) {
     final allMenu = ref.watch(menuProvider);
+    final collections = ref.watch(menuCollectionsProvider);
     final currentStaff = ref.watch(currentStaffProvider);
     final settings = ref.watch(settingsProvider);
     final isStockTracking = settings.inventoryTrackingEnabled;
@@ -35,20 +70,26 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
     final lowStockItems = isStockTracking
         ? allMenu.where((i) => i.isStockTracked && (i.isLowStock || i.isOutOfStock)).toList()
         : <MenuItem>[];
+    final orderedCollections = _buildOrderedCollectionNames(allMenu, collections);
+    final hiddenLower = {
+      for (final c in collections)
+        if (!c.isActive) c.name.trim().toLowerCase(),
+    };
     final categories = [
       'All',
       if (isStockTracking && lowStockItems.isNotEmpty) '⚠️ Low Stock (${lowStockItems.length})',
-      ...allMenu.map((m) => m.category).toSet(),
+      ...orderedCollections,
     ];
+    final activeSelectedCategory = categories.contains(_selectedCategory) ? _selectedCategory : 'All';
 
     final filteredMenu = allMenu.where((item) {
       bool matchesCategory;
-      if (_selectedCategory == 'All') {
+      if (activeSelectedCategory == 'All') {
         matchesCategory = true;
-      } else if (_selectedCategory.startsWith('⚠️ Low Stock')) {
+      } else if (activeSelectedCategory.startsWith('⚠️ Low Stock')) {
         matchesCategory = isStockTracking && item.isStockTracked && (item.isLowStock || item.isOutOfStock);
       } else {
-        matchesCategory = item.category == _selectedCategory;
+        matchesCategory = item.category == activeSelectedCategory;
       }
       final matchesSearch = item.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
           item.sku.toLowerCase().contains(_searchQuery.toLowerCase());
@@ -66,8 +107,8 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
             Text(isMobile ? 'Menu & Stock' : 'Menu Management & Live Stock Control'),
             Text(
               isMobile
-                  ? '${allMenu.length} items (${allMenu.where((i) => i.isAvailable).length} active • ${allMenu.where((i) => !i.isAvailable).length} sold)'
-                  : '${allMenu.length} Total Items (${allMenu.where((i) => i.isAvailable).length} Available • ${allMenu.where((i) => !i.isAvailable).length} Sold Out)',
+                  ? '${allMenu.length} items • ${orderedCollections.length} collections'
+                  : '${allMenu.length} Total Items (${allMenu.where((i) => i.isAvailable).length} Available • ${allMenu.where((i) => !i.isAvailable).length} Sold Out) • ${orderedCollections.length} Collections',
               style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.normal),
             ),
           ],
@@ -82,6 +123,33 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
             tooltip: 'Switch Theme',
             onPressed: () => ref.read(themeModeProvider.notifier).toggleTheme(),
           ),
+          if (isMobile)
+            IconButton(
+              icon: const Icon(Icons.collections_bookmark_outlined, size: 22),
+              tooltip: 'Manage Collections',
+              onPressed: () {
+                if (!_requireMenuEditAccess(context, currentStaff, 'manage collections')) return;
+                showDialog(
+                  context: context,
+                  builder: (_) => const ManageCollectionsDialog(),
+                );
+              },
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.collections_bookmark_outlined, size: 17),
+                label: const Text('Collections'),
+                onPressed: () {
+                  if (!_requireMenuEditAccess(context, currentStaff, 'manage collections')) return;
+                  showDialog(
+                    context: context,
+                    builder: (_) => const ManageCollectionsDialog(),
+                  );
+                },
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: isMobile
@@ -89,19 +157,7 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                     icon: const Icon(Icons.add, size: 20),
                     tooltip: 'Add Menu Item',
                     onPressed: () {
-                      if (!currentStaff.canEditMenu) {
-                        showDialog(
-                          context: context,
-                          builder: (_) => const StaffSwitchDialog(),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('🔒 Manager PIN required to add dishes! Current: ${currentStaff.roleDisplayName}'),
-                            backgroundColor: Colors.orange.shade800,
-                          ),
-                        );
-                        return;
-                      }
+                      if (!_requireMenuEditAccess(context, currentStaff, 'add dishes')) return;
                       _showAddEditItemDialog(context);
                     },
                   )
@@ -109,19 +165,7 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('Add Menu Item'),
                     onPressed: () {
-                      if (!currentStaff.canEditMenu) {
-                        showDialog(
-                          context: context,
-                          builder: (_) => const StaffSwitchDialog(),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('🔒 Manager PIN required to add dishes! Current: ${currentStaff.roleDisplayName}'),
-                            backgroundColor: Colors.orange.shade800,
-                          ),
-                        );
-                        return;
-                      }
+                      if (!_requireMenuEditAccess(context, currentStaff, 'add dishes')) return;
                       _showAddEditItemDialog(context);
                     },
                   ),
@@ -161,11 +205,12 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: categories.map((cat) {
-                            final isSelected = _selectedCategory == cat;
+                            final isSelected = activeSelectedCategory == cat;
+                            final isHidden = hiddenLower.contains(cat.toLowerCase());
                             return Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: ChoiceChip(
-                                label: Text(cat),
+                                label: Text(isHidden ? '$cat (Hidden)' : cat),
                                 selected: isSelected,
                                 selectedColor: AppColors.primary,
                                 visualDensity: VisualDensity.compact,
@@ -215,11 +260,12 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: categories.map((cat) {
-                              final isSelected = _selectedCategory == cat;
+                              final isSelected = activeSelectedCategory == cat;
+                              final isHidden = hiddenLower.contains(cat.toLowerCase());
                               return Padding(
                                 padding: const EdgeInsets.only(right: 8),
                                 child: ChoiceChip(
-                                  label: Text(cat),
+                                  label: Text(isHidden ? '$cat (Hidden)' : cat),
                                   selected: isSelected,
                                   selectedColor: AppColors.primary,
                                   labelStyle: TextStyle(
@@ -808,7 +854,11 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
   void _showAddEditItemDialog(BuildContext context, {MenuItem? existingItem}) {
     final isEditing = existingItem != null;
     final allMenu = ref.read(menuProvider);
-    final existingCategories = allMenu.map((m) => m.category).toSet().toList();
+    final collections = ref.read(menuCollectionsProvider);
+    final existingCategories = _buildOrderedCollectionNames(allMenu, collections);
+    if (existingCategories.isEmpty) {
+      existingCategories.add('Main Course');
+    }
 
     final nameController = TextEditingController(text: existingItem?.name ?? '');
     final skuController = TextEditingController(text: existingItem?.sku ?? 'ITM-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}');
@@ -821,7 +871,10 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
     final thresholdController = TextEditingController(
       text: existingItem?.lowStockThreshold != null ? existingItem!.lowStockThreshold.toString() : '5',
     );
-    String category = existingItem?.category ?? (existingCategories.isNotEmpty ? existingCategories.first : 'Main Course');
+    String category = existingItem?.category ?? existingCategories.first;
+    if (!existingCategories.contains(category)) {
+      existingCategories.add(category);
+    }
     bool isPackaged = existingItem?.isPackaged ?? false;
     bool isVeg = existingItem?.isVeg ?? true;
 
@@ -876,16 +929,63 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: existingCategories.contains(category) ? category : existingCategories.first,
-                        decoration: const InputDecoration(
-                          labelText: 'Category',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: existingCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                        onChanged: (val) {
-                          if (val != null) setDialogState(() => category = val);
-                        },
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey(existingCategories.length),
+                              initialValue: existingCategories.contains(category) ? category : existingCategories.first,
+                              decoration: const InputDecoration(
+                                labelText: 'Collection / Category',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: existingCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                              onChanged: (val) {
+                                if (val != null) setDialogState(() => category = val);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 54,
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                              label: const Text('New'),
+                              onPressed: () async {
+                                final createdName = await showDialog<String>(
+                                  context: context,
+                                  builder: (_) => const CollectionNamePromptDialog(
+                                    title: 'New Menu Collection',
+                                    confirmLabel: 'Create',
+                                  ),
+                                );
+                                if (createdName == null) return;
+                                final res = await ref
+                                    .read(menuCollectionsProvider.notifier)
+                                    .addCollection(createdName);
+                                if (!context.mounted) return;
+                                if (!res.success &&
+                                    !existingCategories.any((c) => c.toLowerCase() == createdName.toLowerCase())) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(res.message ?? 'Could not add collection')),
+                                  );
+                                  return;
+                                }
+                                final match = existingCategories.firstWhere(
+                                  (c) => c.toLowerCase() == createdName.toLowerCase(),
+                                  orElse: () => createdName,
+                                );
+                                setDialogState(() {
+                                  if (!existingCategories.contains(match)) {
+                                    existingCategories.add(match);
+                                  }
+                                  category = match;
+                                });
+                              },
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 16),
                       // Toggles
@@ -974,6 +1074,8 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                               isAvailable: isPackaged ? stockQty > 0 : existingItem.isAvailable,
                               stockQuantity: stockQty,
                               lowStockThreshold: threshold,
+                              description: existingItem.description,
+                              imageUrl: existingItem.imageUrl,
                             ),
                           );
                     } else {

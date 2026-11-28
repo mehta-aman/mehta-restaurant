@@ -73,6 +73,35 @@ class RestaurantTable {
   }
 }
 
+/// Represents a manageable menu collection / category.
+class MenuCollection {
+  final String id;
+  final String name;
+  final int displayOrder;
+  final bool isActive;
+
+  const MenuCollection({
+    required this.id,
+    required this.name,
+    this.displayOrder = 0,
+    this.isActive = true,
+  });
+
+  MenuCollection copyWith({
+    String? id,
+    String? name,
+    int? displayOrder,
+    bool? isActive,
+  }) {
+    return MenuCollection(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      displayOrder: displayOrder ?? this.displayOrder,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+}
+
 class MenuItem {
   final String id;
   final String name;
