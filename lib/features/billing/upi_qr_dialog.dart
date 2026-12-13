@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/theme.dart';
+import '../../core/brand_logo.dart';
 import '../../models/models.dart';
 
 class UpiQrDialog extends StatelessWidget {
@@ -45,37 +46,18 @@ class UpiQrDialog extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF5F259F).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.qr_code_2, color: Color(0xFF5F259F), size: 24),
-                    ),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              settings.restaurantName,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.verified, size: 16, color: Colors.blue),
-                          ],
-                        ),
-                        Text(
-                          settings.upiId,
-                          style: TextStyle(fontSize: 12, color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ],
+                const BrandLogo(size: 40),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(settings.restaurantName,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text(settings.upiId,
+                        style: TextStyle(fontSize: 12, color: AppColors.dynamicTextMuted(context))),
+                    ],
+                  ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
@@ -92,12 +74,12 @@ class UpiQrDialog extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: isDark
-                      ? [const Color(0xFF1E1B4B), const Color(0xFF311042)]
-                      : [const Color(0xFFF3E8FF), const Color(0xFFEDE9FE)],
+                      ? [AppColors.nightSurface, AppColors.nightElevated]
+                      : [AppColors.cream, AppColors.surfaceSecondary],
                 ),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: isDark ? const Color(0xFF4C1D95) : const Color(0xFFDDD6FE),
+                  color: isDark ? AppColors.maroon : AppColors.sand,
                 ),
               ),
               child: Column(
@@ -107,7 +89,7 @@ class UpiQrDialog extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? const Color(0xFFC4B5FD) : const Color(0xFF6B21A8),
+                      color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -116,7 +98,7 @@ class UpiQrDialog extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w900,
-                      color: isDark ? const Color(0xFFA78BFA) : const Color(0xFF581C87),
+                      color: isDark ? AppColors.paymentUpiDark : AppColors.paymentUpi,
                       letterSpacing: -0.5,
                     ),
                   ),
@@ -145,7 +127,7 @@ class UpiQrDialog extends StatelessWidget {
                     offset: const Offset(0, 4),
                   ),
                 ],
-                border: Border.all(color: const Color(0xFFE2E8F0), width: 1.5),
+                border: Border.all(color: AppColors.border, width: 1.5),
               ),
               child: QrImageView(
                 data: upiUri,
@@ -154,11 +136,11 @@ class UpiQrDialog extends StatelessWidget {
                 backgroundColor: Colors.white,
                 eyeStyle: const QrEyeStyle(
                   eyeShape: QrEyeShape.square,
-                  color: Color(0xFF1E293B),
+                  color: AppColors.ink,
                 ),
                 dataModuleStyle: const QrDataModuleStyle(
                   dataModuleShape: QrDataModuleShape.square,
-                  color: Color(0xFF1E293B),
+                  color: AppColors.ink,
                 ),
               ),
             ),

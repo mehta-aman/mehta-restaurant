@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../models/models.dart';
 import '../services/kitchen_audio_service.dart';
 import '../services/supabase_service.dart';
+import 'payroll_provider.dart';
 
 const _uuid = Uuid();
 
@@ -421,7 +424,7 @@ final tablesProvider = NotifierProvider<TablesNotifier, List<RestaurantTable>>(T
 class MenuNotifier extends Notifier<List<MenuItem>> {
   @override
   List<MenuItem> build() {
-    if (SupabaseService.isInitialized) return [];
+    if (SupabaseService.requiresCloud) return [];
     return [
       // Starters
       MenuItem(id: '1', name: 'Paneer Tikka', sku: 'STR-01', price: 220, category: 'Starters'),
@@ -479,23 +482,53 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
     ];
   }
 
-  void addItem(MenuItem item) {
-    state = [...state, item];
-    ref.read(menuCollectionsProvider.notifier).ensureCollectionExists(item.category);
+  int _revision = 0;
+
+  Future<bool> addItem(MenuItem item) => _save(item, create: true);
+  Future<bool> updateItem(MenuItem item) => _save(item, create: false);
+
+  Future<bool> _save(MenuItem item, {required bool create}) async {
+    final old = state.where((m) => m.id == item.id).firstOrNull;
+    if (create != (old == null)) return false;
+    final collection = ref.read(menuCollectionsProvider).where(
+      (c) => c.name.trim().toLowerCase() == item.category.trim().toLowerCase(),
+    ).firstOrNull;
+    if (collection == null && !create) return false;
     if (SupabaseService.isInitialized) {
-      SupabaseService.upsertMenuItem(item);
+      if (collection == null) return false;
+      final ok = await SupabaseService.saveMenuItem(
+        item.copyWith(category: collection.name), create: create, collectionId: collection.id,
+        includePricingMode: old?.soldByWeight == true,
+      );
+      if (!ok) {
+        await syncWithCloud();
+        return false;
+      }
     }
+    _revision++;
+    state = [
+      for (final current in state) if (current.id == item.id) item else current,
+      if (create && !state.any((m) => m.id == item.id)) item,
+    ];
+    return true;
   }
 
-  void updateItem(MenuItem updated) {
+  Future<bool> moveItemsToCollection(Set<String> ids, String collectionId) async {
+    if (!ref.read(currentStaffProvider).canEditMenu || ids.isEmpty) return false;
+    final target = ref.read(menuCollectionsProvider).where((c) => c.id == collectionId).firstOrNull;
+    if (target == null || state.where((item) => ids.contains(item.id)).length != ids.length) {
+      return false;
+    }
+    if (SupabaseService.isInitialized && !await SupabaseService.moveMenuItems(ids, target)) {
+      await syncWithCloud();
+      return false;
+    }
+    _revision++;
     state = [
       for (final item in state)
-        if (item.id == updated.id) updated else item,
+        if (ids.contains(item.id)) item.copyWith(category: target.name) else item,
     ];
-    ref.read(menuCollectionsProvider.notifier).ensureCollectionExists(updated.category);
-    if (SupabaseService.isInitialized) {
-      SupabaseService.upsertMenuItem(updated);
-    }
+    return true;
   }
 
   /// Updates the category label of all menu items belonging to [oldCategory] locally.
@@ -503,6 +536,7 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
     final oldKey = oldCategory.trim().toLowerCase();
     final target = newCategory.trim();
     if (oldKey.isEmpty || target.isEmpty) return;
+    _revision++;
 
     state = [
       for (final item in state)
@@ -513,10 +547,19 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
     ];
   }
 
-  void deleteItem(String id) {
+  Future<bool> deleteItem(String id) async {
+    if (SupabaseService.isInitialized && !await SupabaseService.deleteMenuItem(id)) {
+      await syncWithCloud();
+      return !state.any((item) => item.id == id);
+    }
+    _revision++;
     state = state.where((item) => item.id != id).toList();
-    if (SupabaseService.isInitialized) {
-      SupabaseService.deleteMenuItem(id);
+    return true;
+  }
+
+  Future<void> _persistStock(MenuItem item, {bool availabilityOnly = false}) async {
+    if (!await SupabaseService.updateMenuStock(item, availabilityOnly: availabilityOnly)) {
+      await syncWithCloud();
     }
   }
 
@@ -529,8 +572,8 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
           item,
     ];
     if (SupabaseService.isInitialized) {
-      final updated = state.firstWhere((it) => it.id == id);
-      SupabaseService.upsertMenuItem(updated);
+      final updated = state.where((it) => it.id == id).firstOrNull;
+      if (updated != null) _persistStock(updated, availabilityOnly: true);
     }
   }
 
@@ -547,7 +590,7 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
     ];
     if (SupabaseService.isInitialized) {
       final updated = state.where((it) => it.id == menuItemId).firstOrNull;
-      if (updated != null) SupabaseService.upsertMenuItem(updated);
+      if (updated != null) _persistStock(updated);
     }
   }
 
@@ -564,7 +607,7 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
     ];
     if (SupabaseService.isInitialized) {
       final updated = state.where((it) => it.id == menuItemId).firstOrNull;
-      if (updated != null) SupabaseService.upsertMenuItem(updated);
+      if (updated != null) _persistStock(updated);
     }
   }
 
@@ -582,21 +625,26 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
     ];
     if (SupabaseService.isInitialized) {
       final updated = state.where((it) => it.id == menuItemId).firstOrNull;
-      if (updated != null) SupabaseService.upsertMenuItem(updated);
+      if (updated != null) _persistStock(updated);
     }
   }
 
   Future<void> syncWithCloud() async {
-    final cloudItems = await SupabaseService.fetchMenuItems();
-    if (cloudItems != null) {
+    final revision = ++_revision;
+    final cloudItems = await ref.read(menuItemsLoaderProvider)();
+    if (ref.mounted && revision == _revision && cloudItems != null) {
       state = cloudItems;
     }
   }
 
   void setAllItems(List<MenuItem> items) {
+    _revision++;
     state = items;
   }
 }
+
+final menuItemsLoaderProvider = Provider((ref) => SupabaseService.fetchMenuItems);
+final menuCollectionsLoaderProvider = Provider((ref) => SupabaseService.fetchMenuCategories);
 
 final menuProvider = NotifierProvider<MenuNotifier, List<MenuItem>>(MenuNotifier.new);
 
@@ -604,7 +652,7 @@ final menuProvider = NotifierProvider<MenuNotifier, List<MenuItem>>(MenuNotifier
 class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
   @override
   List<MenuCollection> build() {
-    if (SupabaseService.isInitialized) return [];
+    if (SupabaseService.requiresCloud) return [];
     const defaults = [
       'Starters',
       'Main Course',
@@ -625,23 +673,11 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     ];
   }
 
-  /// Ensures [categoryName] exists in state (used when adding/editing menu items).
-  void ensureCollectionExists(String categoryName) {
-    final trimmed = categoryName.trim();
-    if (trimmed.isEmpty) return;
-    final exists = state.any((c) => c.name.trim().toLowerCase() == trimmed.toLowerCase());
-    if (exists) return;
+  int _revision = 0;
 
-    final created = MenuCollection(
-      id: _uuid.v4(),
-      name: trimmed,
-      displayOrder: state.length,
-      isActive: true,
-    );
-    state = [...state, created];
-    if (SupabaseService.isInitialized) {
-      SupabaseService.upsertMenuCategory(created);
-    }
+  Future<({bool success, String? message})> _failedWrite() async {
+    await Future.wait([syncWithCloud(),ref.read(menuProvider.notifier).syncWithCloud()]);
+    return (success:false, message:'Could not save the collection. Check the connection and try again.');
   }
 
   Future<({bool success, String? message})> addCollection(
@@ -649,6 +685,9 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     bool isActive = true,
   }) async {
     final trimmed = name.trim();
+    if (trimmed.toLowerCase() == 'all' || trimmed.startsWith('⚠️ Low Stock')) {
+      return (success: false, message: 'This name is reserved for a menu filter.');
+    }
     if (trimmed.isEmpty) {
       return (success: false, message: 'Collection name cannot be empty.');
     }
@@ -662,14 +701,11 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
       displayOrder: state.length,
       isActive: isActive,
     );
-    state = [...state, created];
-
-    if (SupabaseService.isInitialized) {
-      final res = await SupabaseService.upsertMenuCategory(created);
-      if (!res.success && res.error != null) {
-        return (success: true, message: 'Saved locally (Cloud sync warning: ${res.error})');
-      }
+    if (SupabaseService.isInitialized && !await SupabaseService.saveMenuCategory(created, create: true)) {
+      return _failedWrite();
     }
+    _revision++;
+    if (!state.any((c)=> c.id == created.id)) state = [...state, created];
     return (success: true, message: null);
   }
 
@@ -678,6 +714,9 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     String newName,
   ) async {
     final trimmed = newName.trim();
+    if (trimmed.toLowerCase() == 'all' || trimmed.startsWith('⚠️ Low Stock')) {
+      return (success: false, message: 'This name is reserved for a menu filter.');
+    }
     if (trimmed.isEmpty) {
       return (success: false, message: 'Collection name cannot be empty.');
     }
@@ -695,6 +734,10 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     }
 
     final oldName = existing.name;
+    if (SupabaseService.isInitialized && !await SupabaseService.changeMenuCategory(existing, renameTo: trimmed)) {
+      return _failedWrite();
+    }
+    _revision++;
     state = [
       for (final col in state)
         if (col.id == id) col.copyWith(name: trimmed) else col,
@@ -703,31 +746,18 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     // Cascade rename to all menu items belonging to the old collection
     ref.read(menuProvider.notifier).reassignCategory(oldName, trimmed);
 
-    if (SupabaseService.isInitialized) {
-      final res = await SupabaseService.renameMenuCategory(
-        id: id,
-        oldName: oldName,
-        newName: trimmed,
-      );
-      if (!res.success && res.error != null) {
-        return (success: true, message: 'Renamed locally (Cloud sync warning: ${res.error})');
-      }
-    }
     return (success: true, message: null);
   }
 
   Future<({bool success, String? message})> toggleCollectionActive(String id) async {
-    MenuCollection? updated;
-    state = [
-      for (final col in state)
-        if (col.id == id) (updated = col.copyWith(isActive: !col.isActive)) else col,
-    ];
-    if (updated != null && SupabaseService.isInitialized) {
-      final res = await SupabaseService.upsertMenuCategory(updated);
-      if (!res.success && res.error != null) {
-        return (success: true, message: 'Updated locally (Cloud sync warning: ${res.error})');
-      }
+    final existing = state.where((c)=>c.id==id).firstOrNull;
+    if (existing == null) return (success:false,message:'Collection not found.');
+    final updated = existing.copyWith(isActive:!existing.isActive);
+    if (SupabaseService.isInitialized && !await SupabaseService.saveMenuCategory(updated, create:false)) {
+      return _failedWrite();
     }
+    _revision++;
+    state = [for(final c in state) if(c.id==id) c.copyWith(isActive:updated.isActive) else c];
     return (success: true, message: null);
   }
 
@@ -743,10 +773,11 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     final reindexed = [
       for (int i = 0; i < list.length; i++) list[i].copyWith(displayOrder: i),
     ];
+    _revision++;
     state = reindexed;
 
     if (SupabaseService.isInitialized) {
-      await SupabaseService.updateMenuCategoriesOrder(reindexed);
+      if (!await SupabaseService.updateMenuCategoriesOrder(reindexed)) await syncWithCloud();
     }
   }
 
@@ -756,18 +787,7 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     final targetIdx = idx + delta;
     if (targetIdx < 0 || targetIdx >= state.length) return;
 
-    final list = [...state];
-    final item = list.removeAt(idx);
-    list.insert(targetIdx, item);
-
-    final reindexed = [
-      for (int i = 0; i < list.length; i++) list[i].copyWith(displayOrder: i),
-    ];
-    state = reindexed;
-
-    if (SupabaseService.isInitialized) {
-      await SupabaseService.updateMenuCategoriesOrder(reindexed);
-    }
+    await reorderCollections(idx, targetIdx);
   }
 
   Future<({bool success, String? message})> deleteCollection(
@@ -792,6 +812,15 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     }
 
     if (reassignTo != null && reassignTo.trim().isNotEmpty) {
+      if (!state.any((c) => c.id != id && c.name == reassignTo.trim())) {
+        return (success: false, message: 'Choose another existing collection.');
+      }
+    }
+    if (SupabaseService.isInitialized && !await SupabaseService.changeMenuCategory(existing, moveTo: reassignTo?.trim())) {
+      return _failedWrite();
+    }
+    _revision++;
+    if (reassignTo != null && reassignTo.trim().isNotEmpty) {
       ref.read(menuProvider.notifier).reassignCategory(existing.name, reassignTo.trim());
     }
 
@@ -800,49 +829,39 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
       for (int i = 0; i < remaining.length; i++) remaining[i].copyWith(displayOrder: i),
     ];
 
-    if (SupabaseService.isInitialized) {
-      final res = await SupabaseService.deleteMenuCategory(
-        id: id,
-        oldName: existing.name,
-        reassignTo: reassignTo?.trim(),
-      );
-      if (!res.success && res.error != null) {
-        return (success: true, message: 'Deleted locally (Cloud sync warning: ${res.error})');
-      }
-    }
     return (success: true, message: null);
   }
 
   Future<void> syncWithCloud() async {
-    final cloudCategories = await SupabaseService.fetchMenuCategories();
-    if (cloudCategories == null) return;
-
-    // Preserve any category names present on menu items that aren't yet in menu_categories
-    final merged = [...cloudCategories];
-    final menuItems = ref.read(menuProvider);
-    for (final item in menuItems) {
-      final catName = item.category.trim();
-      if (catName.isEmpty) continue;
-      final exists = merged.any((c) => c.name.trim().toLowerCase() == catName.toLowerCase());
-      if (!exists) {
-        merged.add(
-          MenuCollection(
-            id: _uuid.v4(),
-            name: catName,
-            displayOrder: merged.length,
-            isActive: true,
-          ),
-        );
-      }
-    }
-
-    merged.sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
-    state = merged;
+    final revision = ++_revision;
+    final rows = await ref.read(menuCollectionsLoaderProvider)();
+    if (ref.mounted && revision == _revision && rows != null) state = rows;
   }
 }
 
 final menuCollectionsProvider =
     NotifierProvider<MenuCollectionsNotifier, List<MenuCollection>>(MenuCollectionsNotifier.new);
+
+// Only collection records define filters. Orphaned products remain recoverable by managers.
+final catalogItemsProvider = Provider<List<MenuItem>>((ref) {
+  final names = {
+    for (final c in ref.watch(menuCollectionsProvider)) c.name.trim().toLowerCase(): c.name,
+  };
+  return ref.watch(menuProvider).map((item) {
+    final name = names[item.category.trim().toLowerCase()] ?? '';
+    return name == item.category ? item : item.copyWith(category:name);
+  }).toList();
+});
+
+final salesMenuProvider = Provider<List<MenuItem>>((ref) {
+  final active = {for (final c in ref.watch(menuCollectionsProvider)) if (c.isActive) c.name};
+  return ref.watch(catalogItemsProvider).where((item) => active.contains(item.category)).toList();
+});
+
+final salesCategoriesProvider = Provider<List<String>>((ref) {
+  final used = ref.watch(salesMenuProvider).map((m)=>m.category).toSet();
+  return ['All',for(final c in ref.watch(menuCollectionsProvider)) if(c.isActive && used.contains(c.name)) c.name];
+});
 
 // --- 4. ORDERS & CART PROVIDER ---
 class OrdersNotifier extends Notifier<Map<String, Order>> {
@@ -897,11 +916,20 @@ class OrdersNotifier extends Notifier<Map<String, Order>> {
     };
   }
 
-  void addItemToOrder(String tableNumber, MenuItem menuItem, {int quantity = 1, String? notes}) {
+  void transferOrder(String source, Order moved) {
+    state = {...state}..remove(source)..[moved.tableNumber] = moved;
+  }
+
+  void addItemToOrder(String tableNumber, MenuItem menuItem, {int quantity = 1, String? notes, WeighedPortion? portion}) {
+    if (menuItem.soldByWeight != (portion != null)) {
+      throw ArgumentError('Weighed products require a measured portion.');
+    }
+    final price = portion == null ? menuItem.price : portion.paise / 100;
+    final name = portion == null ? menuItem.name : '${menuItem.name} · ${portion.label}';
     final order = state[tableNumber];
     if (order == null) return;
 
-    final existingIndex = order.items.indexWhere((it) => it.menuItemId == menuItem.id && it.notes == notes);
+    final existingIndex = order.items.indexWhere((it) => it.menuItemId == menuItem.id && it.notes == notes && it.name == name && it.unitPrice == price);
     List<OrderItem> updatedItems;
 
     if (existingIndex >= 0) {
@@ -914,8 +942,9 @@ class OrdersNotifier extends Notifier<Map<String, Order>> {
         OrderItem(
           id: _uuid.v4(),
           menuItemId: menuItem.id,
-          name: menuItem.name,
-          unitPrice: menuItem.price,
+          name: name,
+          portion: portion,
+          unitPrice: price,
           quantity: quantity,
           notes: notes,
         ),
@@ -985,7 +1014,7 @@ class OrdersNotifier extends Notifier<Map<String, Order>> {
       if (secOrder != null) {
         for (final item in secOrder.items) {
           final existingIdx = combinedItems.indexWhere(
-            (it) => it.menuItemId == item.menuItemId && it.notes == item.notes,
+            (it) => it.menuItemId == item.menuItemId && it.notes == item.notes && it.name == item.name && it.unitPrice == item.unitPrice,
           );
           if (existingIdx >= 0) {
             final existing = combinedItems[existingIdx];
@@ -1225,6 +1254,16 @@ class CustomersNotifier extends Notifier<List<Customer>> {
 
 final customersProvider = NotifierProvider<CustomersNotifier, List<Customer>>(CustomersNotifier.new);
 
+typedef SettlementSubmit = Future<SettlementReceipt> Function(LedgerEntry entry, String mode);
+
+final settlementSubmitProvider = Provider<SettlementSubmit? Function()>((ref) => () {
+  if (!SupabaseService.requiresCloud) return null;
+  return (entry, mode) => SupabaseService.recordKhataSettlement(
+    customerId: entry.customerId, amount: entry.amount, paymentMethod: mode,
+    referenceNumber: entry.referenceNumber, description: entry.description,
+  );
+});
+
 class LedgerNotifier extends Notifier<List<LedgerEntry>> {
   @override
   List<LedgerEntry> build() {
@@ -1295,36 +1334,86 @@ class LedgerNotifier extends Notifier<List<LedgerEntry>> {
     return entry;
   }
 
-  LedgerEntry recordPayment({
+  final _saving = <String>{};
+  final _uncertain = <String, LedgerEntry>{};
+  int _revision = 0;
+
+  Future<({bool success, String message, double? balance})> recordPayment({
     required String customerId,
     required double amount,
     required String paymentMode,
     String? referenceNumber,
     String? note,
     DateTime? date,
-  }) {
-    final ref = referenceNumber != null && referenceNumber.trim().isNotEmpty
-        ? referenceNumber.trim()
-        : 'REC-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}';
-    final desc = note != null && note.trim().isNotEmpty
-        ? '$paymentMode Payment - ${note.trim()}'
-        : '$paymentMode Payment Received';
-
-    final entry = LedgerEntry(
-      id: _uuid.v4(),
-      customerId: customerId,
-      type: LedgerType.credit,
-      amount: amount,
-      referenceType: 'PAYMENT',
-      referenceNumber: ref,
-      description: desc,
-      date: date ?? DateTime.now(),
-    );
-    state = [entry, ...state];
-    if (SupabaseService.isInitialized) {
-      SupabaseService.addLedgerEntry(entry);
+  }) async {
+    ({bool success, String message, double? balance}) fail(String message) =>
+        (success: false, message: message, balance: null);
+    final mode = paymentMode.trim().toLowerCase().replaceAll(' ', '_');
+    if (!const {'upi', 'cash', 'bank_transfer', 'cheque'}.contains(mode) ||
+        !amount.isFinite || amount <= 0 || amount > 99999999.99 ||
+        (amount * 100 - (amount * 100).round()).abs() > 0.000001) {
+      return fail('Enter a positive payment with up to two decimal places and a valid method.');
     }
-    return entry;
+    if (!ref.read(customersProvider).any((customer) => customer.id == customerId)) {
+      return fail('Customer no longer exists.');
+    }
+    if (!_saving.add(customerId)) return fail('Payment already in progress.');
+    try {
+      final pending = _uncertain[customerId];
+      final supplied = referenceNumber?.trim() ?? '';
+      final reference = supplied.isNotEmpty ? supplied : pending?.referenceNumber ?? 'REC-${_uuid.v4()}';
+      final description = '${mode.toUpperCase().replaceAll('_', ' ')} Payment'
+          '${note?.trim().isNotEmpty == true ? ' - ${note!.trim()}' : ' Received'}';
+      if (pending != null && (pending.amount != amount || pending.description != description ||
+          pending.referenceNumber != reference)) {
+        return fail('Check pending payment ${pending.referenceNumber} before entering another.');
+      }
+      if (state.any((e) => e.customerId == customerId && e.referenceType == 'PAYMENT' &&
+          e.referenceNumber.trim().toLowerCase() == reference.toLowerCase())) {
+        return fail('Reference $reference is already recorded. Check payment history.');
+      }
+      if (amount > getCustomerBalance(customerId)) {
+        return fail('Payment exceeds the outstanding balance.');
+      }
+      final draft = pending ?? LedgerEntry(
+        id: _uuid.v4(), customerId: customerId, type: LedgerType.credit,
+        amount: amount, referenceType: 'PAYMENT', referenceNumber: reference,
+        description: description, date: date,
+      );
+      final submit = ref.read(settlementSubmitProvider)();
+      LedgerEntry entry = draft;
+      SettlementReceipt? receipt;
+      if (submit == null && pending != null) {
+        return fail('Reconnect to verify payment $reference.');
+      }
+      if (submit != null) {
+        _uncertain[customerId] = draft;
+        try {
+          receipt = await submit(draft, mode);
+        } catch (_) {
+          return fail('Payment $reference unconfirmed. Check history before retrying.');
+        }
+        if (!receipt.success) {
+          if (receipt.rejected) _uncertain.remove(customerId);
+          return fail('${receipt.message} Reference $reference');
+        }
+        _uncertain.remove(customerId);
+        entry = LedgerEntry(
+          id: receipt.entryId!, customerId: customerId, type: LedgerType.credit,
+          amount: amount, referenceType: 'PAYMENT', referenceNumber: reference,
+          description: description, date: receipt.date!,
+        );
+      }
+      _revision++;
+      state = [entry, ...state.where((e) => e.id != entry.id)];
+      final balance = receipt?.newBalance ?? getCustomerBalance(customerId);
+      if (balance != getCustomerBalance(customerId)) await syncWithCloud();
+      final warning = balance != getCustomerBalance(customerId) ? ' Refresh ledger to reconcile.' : '';
+      final status = receipt?.replay == true ? 'Already recorded' : 'Recorded';
+      return (success: true, message: '$status ₹${amount.toStringAsFixed(2)} • $reference.$warning', balance: balance);
+    } finally {
+      _saving.remove(customerId);
+    }
   }
 
   void updateEntry({
@@ -1377,17 +1466,13 @@ class LedgerNotifier extends Notifier<List<LedgerEntry>> {
   }
 
   double getCustomerBalance(String customerId) {
-    double balance = 0.0;
+    var paise = 0;
     for (final entry in state) {
-      if (entry.customerId == customerId) {
-        if (entry.type == LedgerType.debit) {
-          balance += entry.amount;
-        } else {
-          balance -= entry.amount;
-        }
-      }
+      if (entry.customerId != customerId) continue;
+      final value = (entry.amount * 100).round();
+      paise += entry.type == LedgerType.debit ? value : -value;
     }
-    return balance;
+    return paise / 100;
   }
 
   List<LedgerEntry> getCustomerEntries(String customerId) {
@@ -1395,9 +1480,13 @@ class LedgerNotifier extends Notifier<List<LedgerEntry>> {
   }
 
   Future<void> syncWithCloud() async {
+    final revision = ++_revision;
     final cloudEntries = await SupabaseService.fetchLedgerEntries();
-    if (cloudEntries != null) {
+    if (cloudEntries != null && revision == _revision) {
       state = cloudEntries;
+      _uncertain.removeWhere((id, pending) => cloudEntries.any((entry) =>
+          entry.customerId == id && entry.referenceType == 'PAYMENT' &&
+          entry.referenceNumber == pending.referenceNumber && entry.amount == pending.amount));
     }
   }
 
@@ -1409,14 +1498,95 @@ class LedgerNotifier extends Notifier<List<LedgerEntry>> {
 final ledgerProvider = NotifierProvider<LedgerNotifier, List<LedgerEntry>>(LedgerNotifier.new);
 
 // --- 7. INVOICES PROVIDER ---
+typedef InvoiceSubmit = Future<Invoice?> Function(Invoice);
+
+// Resolve the current connection on every checkout, including after Settings changes.
+final invoiceSubmitProvider = Provider<InvoiceSubmit? Function()>((ref) =>
+    () => SupabaseService.requiresCloud ? SupabaseService.finalizeInvoice : null);
+
+final invoiceCloudProvider = Provider<bool Function()>((ref) => () => SupabaseService.requiresCloud);
+
 class InvoicesNotifier extends Notifier<List<Invoice>> {
   @override
   List<Invoice> build() => [];
 
+  final _pending = <String>{};
+
+  // Only publish confirmed invoices. A cloud refresh may have seen the same sale.
   void addInvoice(Invoice invoice) {
-    state = [invoice, ...state];
-    if (SupabaseService.isInitialized) {
-      SupabaseService.saveInvoice(invoice);
+    state = [invoice, ...state.where((item) => item.id != invoice.id)];
+  }
+
+  Future<Invoice?> checkout(Order order, Invoice draft) async {
+    final table = order.tableNumber;
+    final tenders = [draft.cashPaid, draft.upiPaid, draft.creditAmount];
+    if (!identical(ref.read(ordersProvider)[table], order) ||
+        order.items.isEmpty ||
+        draft.id != order.id ||
+        draft.tableNumber != table ||
+        draft.grandTotal != order.grandTotal ||
+        tenders.any((amount) => !amount.isFinite || amount < 0) ||
+        (draft.totalPaid + draft.creditAmount - order.grandTotal).abs() >= 0.01 ||
+        (draft.creditAmount > 0 &&
+            ((draft.customerName ?? '').trim().isEmpty ||
+             (draft.customerPhone ?? '').trim().isEmpty)) ||
+        !_pending.add(order.id)) {
+      return null;
+    }
+    try {
+      final submit = ref.read(invoiceSubmitProvider)();
+      Invoice? confirmed;
+      if (submit == null) {
+        confirmed = draft.copyWith(
+          invoiceNumber: ref.read(settingsProvider.notifier).getNextInvoiceNumber(),
+        );
+      } else {
+        try {
+          confirmed = await submit(draft);
+        } catch (_) {
+          return null;
+        }
+      }
+      if (confirmed == null || confirmed.id != order.id ||
+          confirmed.invoiceNumber.trim().isEmpty) {
+        return null;
+      }
+      addInvoice(confirmed);
+      if (confirmed.creditAmount > 0) {
+        if (submit == null) {
+          final customer = ref.read(customersProvider.notifier).getOrCreate(
+            confirmed.customerName!, confirmed.customerPhone!,
+          );
+          ref.read(ledgerProvider.notifier).addEntry(LedgerEntry(
+            id: _uuid.v4(),
+            customerId: customer.id,
+            type: LedgerType.debit,
+            amount: confirmed.creditAmount,
+            referenceType: 'INVOICE',
+            referenceNumber: confirmed.invoiceNumber,
+            description: 'Dining bill credit • $table',
+          ));
+        } else {
+          // The RPC already posted the debit. Never issue another client insert.
+          ref.read(customersProvider.notifier).syncWithCloud();
+          ref.read(ledgerProvider.notifier).syncWithCloud();
+        }
+      }
+      if (ref.read(settingsProvider).inventoryTrackingEnabled) {
+        for (final item in confirmed.items) {
+          if (item.portion != null) continue;
+          ref.read(menuProvider.notifier).decrementStock(item.menuItemId, item.quantity);
+        }
+      }
+      if (identical(ref.read(ordersProvider)[table], order)) {
+        if (!order.isTakeaway && !table.startsWith('Parcel')) {
+          ref.read(tablesProvider.notifier).releaseTable(table);
+        }
+        ref.read(ordersProvider.notifier).removeOrder(table);
+      }
+      return confirmed;
+    } finally {
+      _pending.remove(order.id);
     }
   }
 
@@ -1427,69 +1597,196 @@ class InvoicesNotifier extends Notifier<List<Invoice>> {
     }
   }
 
-  Future<bool> deleteInvoice(String id) async {
-    state = state.where((inv) => inv.id != id).toList();
-    if (SupabaseService.isInitialized) {
-      return await SupabaseService.deleteInvoice(id);
-    }
-    return true;
-  }
+  Future<bool> deleteInvoice(String id) => bulkDeleteInvoices([id]);
 
   Future<bool> bulkDeleteInvoices(List<String> ids) async {
-    final idSet = ids.toSet();
-    state = state.where((inv) => !idSet.contains(inv.id)).toList();
-    if (SupabaseService.isInitialized) {
-      return await SupabaseService.bulkDeleteInvoices(ids);
+    final targets = ids.toSet();
+    if (targets.isEmpty || !state.map((i) => i.id).toSet().containsAll(targets)) return false;
+    if (ref.read(invoiceCloudProvider)() &&
+        !await SupabaseService.bulkDeleteInvoices(targets.toList())) {
+      return false;
     }
+    state = state.where((invoice) => !targets.contains(invoice.id)).toList();
     return true;
   }
 
   Future<bool> clearAllInvoices() async {
-    state = [];
-    if (SupabaseService.isInitialized) {
-      return await SupabaseService.clearAllInvoices();
+    final targets = state.map((invoice) => invoice.id).toSet();
+    if (ref.read(invoiceCloudProvider)() && !await SupabaseService.clearAllInvoices()) {
+      return false;
     }
+    state = state.where((invoice) => !targets.contains(invoice.id)).toList();
     return true;
   }
 
-  Future<({bool success, String message})> voidInvoice(String invoiceNumber, String reason) async {
-    state = [
-      for (final inv in state)
-        if (inv.invoiceNumber == invoiceNumber)
-          inv.copyWith(isVoided: true, voidReason: reason)
-        else
-          inv,
-    ];
+  final _voiding = <String>{};
 
-    if (SupabaseService.isInitialized) {
-      return await SupabaseService.voidInvoice(invoiceNumber: invoiceNumber, reason: reason);
+  Future<({bool success, String message})> voidInvoice(String invoiceNumber, String reason) async {
+    final invoice = state.where((i) => i.invoiceNumber == invoiceNumber).firstOrNull;
+    if (invoice == null || invoice.isVoided || reason.trim().isEmpty || !_voiding.add(invoiceNumber)) {
+      return (success: false, message: 'Check the invoice status and cancellation reason.');
     }
-    return (success: true, message: 'Invoice rejected/voided locally');
+    try {
+      if (ref.read(invoiceCloudProvider)()) {
+        final result = await SupabaseService.voidInvoice(invoiceNumber: invoiceNumber, reason: reason);
+        if (!result.success) return result;
+        if (invoice.creditAmount > 0) ref.read(ledgerProvider.notifier).syncWithCloud();
+      } else if (invoice.creditAmount > 0) {
+        final debits = ref.read(ledgerProvider).where((e) =>
+            e.referenceType == 'INVOICE' && e.referenceNumber == invoiceNumber &&
+            e.type == LedgerType.debit).toList();
+        if (debits.length > 1 || (debits.isNotEmpty && debits.single.amount != invoice.creditAmount)) {
+          return (success: false, message: 'Reconcile the original Khata entry before voiding.');
+        }
+        if (debits.isNotEmpty) {
+          ref.read(ledgerProvider.notifier).addEntry(LedgerEntry(
+            id: _uuid.v4(), customerId: debits.single.customerId,
+            type: LedgerType.credit, amount: invoice.creditAmount,
+            referenceType: 'VOID_REVERSAL', referenceNumber: 'VOID:$invoiceNumber',
+            description: reason,
+          ));
+        }
+      }
+      state = [
+        for (final item in state)
+          if (item.id == invoice.id) item.copyWith(isVoided: true, voidReason: reason) else item,
+      ];
+      return (success: true, message: 'Invoice $invoiceNumber voided.');
+    } finally {
+      _voiding.remove(invoiceNumber);
+    }
   }
+
 }
 
 final invoicesProvider = NotifierProvider<InvoicesNotifier, List<Invoice>>(InvoicesNotifier.new);
 
 // --- 8. STAFF & QUICK 4-DIGIT PIN PROVIDERS ---
 class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
+  static const _prefsKey = 'mehta_staff_directory_v1';
+
   @override
   List<StaffMember> build() {
+    if (!(!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST'))) {
+      Future.microtask(_loadFromPrefs);
+    }
     return const [
-      StaffMember(id: 's1', name: 'Aman Mehta', role: StaffRole.owner, pin: '1234', avatarIcon: '👑'),
-      StaffMember(id: 's2', name: 'Sh. Mehta (Father)', role: StaffRole.manager, pin: '9999', avatarIcon: '👔'),
-      StaffMember(id: 's3', name: 'Counter Cashier', role: StaffRole.cashier, pin: '2222', avatarIcon: '💳'),
-      StaffMember(id: 's4', name: 'Ramesh (Waiter 1)', role: StaffRole.waiter, pin: '1001', avatarIcon: '🛎️'),
-      StaffMember(id: 's5', name: 'Suresh (Waiter 2)', role: StaffRole.waiter, pin: '1002', avatarIcon: '🛎️'),
-      StaffMember(id: 's6', name: 'Dinesh (Waiter 3)', role: StaffRole.waiter, pin: '1003', avatarIcon: '🛎️'),
-      StaffMember(id: 's7', name: 'Kitchen Chef 1', role: StaffRole.kitchen, pin: '3333', avatarIcon: '👨‍🍳'),
-      StaffMember(id: 's8', name: 'Kitchen Helper 2', role: StaffRole.kitchen, pin: '3334', avatarIcon: '👨‍🍳'),
+      StaffMember(
+        id: 's1',
+        name: 'Aman Mehta',
+        role: StaffRole.owner,
+        pin: '1234',
+        avatarIcon: '👑',
+        payType: StaffPayType.monthly,
+        baseSalary: 0,
+      ),
+      StaffMember(
+        id: 's2',
+        name: 'Sh. Mehta (Father)',
+        role: StaffRole.manager,
+        pin: '9999',
+        avatarIcon: '👔',
+        payType: StaffPayType.monthly,
+        baseSalary: 35000,
+      ),
+      StaffMember(
+        id: 's3',
+        name: 'Counter Cashier',
+        role: StaffRole.cashier,
+        pin: '2222',
+        avatarIcon: '💳',
+        payType: StaffPayType.monthly,
+        baseSalary: 18000,
+        overtimeHourlyRate: 90,
+      ),
+      StaffMember(
+        id: 's4',
+        name: 'Ramesh (Waiter 1)',
+        role: StaffRole.waiter,
+        pin: '1001',
+        avatarIcon: '🛎️',
+        payType: StaffPayType.monthly,
+        baseSalary: 14000,
+        overtimeHourlyRate: 70,
+      ),
+      StaffMember(
+        id: 's5',
+        name: 'Suresh (Waiter 2)',
+        role: StaffRole.waiter,
+        pin: '1002',
+        avatarIcon: '🛎️',
+        payType: StaffPayType.monthly,
+        baseSalary: 13500,
+        overtimeHourlyRate: 70,
+      ),
+      StaffMember(
+        id: 's6',
+        name: 'Dinesh (Waiter 3)',
+        role: StaffRole.waiter,
+        pin: '1003',
+        avatarIcon: '🛎️',
+        payType: StaffPayType.monthly,
+        baseSalary: 13500,
+        overtimeHourlyRate: 70,
+      ),
+      StaffMember(
+        id: 's7',
+        name: 'Kitchen Chef 1',
+        role: StaffRole.kitchen,
+        pin: '3333',
+        avatarIcon: '👨‍🍳',
+        payType: StaffPayType.monthly,
+        baseSalary: 24000,
+        overtimeHourlyRate: 120,
+      ),
+      StaffMember(
+        id: 's8',
+        name: 'Kitchen Helper 2',
+        role: StaffRole.kitchen,
+        pin: '3334',
+        avatarIcon: '👨‍🍳',
+        payType: StaffPayType.monthly,
+        baseSalary: 15000,
+        overtimeHourlyRate: 75,
+      ),
     ];
+  }
+
+  Future<void> _loadFromPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final loaded = decoded
+          .map((e) => StaffMember.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      if (loaded.isNotEmpty) {
+        state = loaded;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveToPrefs(List<StaffMember> items) async {
+    if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefsKey,
+        jsonEncode([for (final s in items) s.toJson()]),
+      );
+    } catch (_) {}
   }
 
   void addStaff({
     required String name,
     required StaffRole role,
     required String pin,
+    StaffPayType payType = StaffPayType.monthly,
+    double baseSalary = 0.0,
+    double overtimeHourlyRate = 0.0,
+    String phone = '',
+    bool isActive = true,
   }) {
     String avatar = '🛎️';
     if (role == StaffRole.owner) avatar = '👑';
@@ -1503,16 +1800,38 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
       role: role,
       pin: pin,
       avatarIcon: avatar,
+      payType: payType,
+      baseSalary: baseSalary,
+      overtimeHourlyRate: overtimeHourlyRate,
+      phone: phone,
+      isActive: isActive,
+      joinedAt: DateTime.now(),
     );
 
-    state = [...state, newStaff];
+    final next = [...state, newStaff];
+    state = next;
+    _saveToPrefs(next);
     if (SupabaseService.isInitialized) {
       SupabaseService.upsertStaffProfile(newStaff);
     }
   }
 
+  void updateStaff(StaffMember updated) {
+    final next = [
+      for (final s in state)
+        if (s.id == updated.id) updated else s,
+    ];
+    state = next;
+    _saveToPrefs(next);
+    if (SupabaseService.isInitialized) {
+      SupabaseService.upsertStaffProfile(updated);
+    }
+  }
+
   void deleteStaff(String id) {
-    state = state.where((s) => s.id != id).toList();
+    final next = state.where((s) => s.id != id).toList();
+    state = next;
+    _saveToPrefs(next);
     if (SupabaseService.isInitialized) {
       SupabaseService.deleteStaffProfile(id);
     }
@@ -1521,7 +1840,25 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
   Future<void> syncWithCloud() async {
     final cloudStaff = await SupabaseService.fetchStaffProfiles();
     if (cloudStaff != null && cloudStaff.isNotEmpty) {
-      state = cloudStaff;
+      // Preserve local compensation/PIN fields when remote DB lacks salary columns yet
+      final localById = {for (final s in state) s.id: s};
+      final merged = [
+        for (final remote in cloudStaff)
+          if (localById.containsKey(remote.id))
+            remote.copyWith(
+              pin: remote.pin.isNotEmpty ? remote.pin : localById[remote.id]!.pin,
+              payType: remote.baseSalary > 0 ? remote.payType : localById[remote.id]!.payType,
+              baseSalary: remote.baseSalary > 0 ? remote.baseSalary : localById[remote.id]!.baseSalary,
+              overtimeHourlyRate: remote.overtimeHourlyRate > 0
+                  ? remote.overtimeHourlyRate
+                  : localById[remote.id]!.overtimeHourlyRate,
+              phone: remote.phone.isNotEmpty ? remote.phone : localById[remote.id]!.phone,
+            )
+          else
+            remote,
+      ];
+      state = merged;
+      _saveToPrefs(merged);
     }
   }
 }
@@ -1604,14 +1941,16 @@ Future<void> syncAllCloudData(WidgetRef ref) async {
   if (!SupabaseService.isInitialized) return;
   await Future.wait([
     ref.read(settingsProvider.notifier).syncWithCloud(),
-    ref.read(menuProvider.notifier).syncWithCloud().then(
-      (_) => ref.read(menuCollectionsProvider.notifier).syncWithCloud(),
-    ),
+    ref.read(menuProvider.notifier).syncWithCloud(),
+    ref.read(menuCollectionsProvider.notifier).syncWithCloud(),
     ref.read(customersProvider.notifier).syncWithCloud(),
     ref.read(ledgerProvider.notifier).syncWithCloud(),
     ref.read(tablesProvider.notifier).syncWithCloud(),
     ref.read(kitchenTicketsProvider.notifier).syncWithCloud(),
     ref.read(invoicesProvider.notifier).syncWithCloud(),
     ref.read(staffDirectoryProvider.notifier).syncWithCloud(),
+    ref.read(attendanceProvider.notifier).syncWithCloud(),
+    ref.read(payrollAdjustmentsProvider.notifier).syncWithCloud(),
+    ref.read(payrollRunsProvider.notifier).syncWithCloud(),
   ]);
 }

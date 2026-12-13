@@ -153,10 +153,9 @@ class _BillDetailDialogState extends ConsumerState<BillDetailDialog> {
 
       if (mounted) {
         setState(() {
-          _currentInvoice = _currentInvoice.copyWith(
-            isVoided: true,
-            voidReason: confirmedReason,
-          );
+          if (res.success) {
+            _currentInvoice = _currentInvoice.copyWith(isVoided: true, voidReason: confirmedReason);
+          }
           _isProcessing = false;
         });
 
@@ -227,10 +226,11 @@ class _BillDetailDialogState extends ConsumerState<BillDetailDialog> {
     final success = await ref.read(invoicesProvider.notifier).deleteInvoice(_currentInvoice.id);
 
     if (mounted) {
-      Navigator.pop(context, true); // Close dialog with deleted = true
+      setState(() => _isProcessing = false);
+      if (success) Navigator.pop(context, true);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(success ? 'Bill #${_currentInvoice.invoiceNumber} permanently deleted' : 'Bill deleted locally'),
+          content: Text(success ? 'Bill #${_currentInvoice.invoiceNumber} permanently deleted' : 'Deletion not confirmed. Refresh bill history before retrying.'),
           backgroundColor: Colors.grey.shade800,
         ),
       );
@@ -248,7 +248,7 @@ class _BillDetailDialogState extends ConsumerState<BillDetailDialog> {
     }
     buffer.writeln('---------------------------');
     for (final item in _currentInvoice.items) {
-      buffer.writeln('${item.name} x${item.quantity} = ₹${(item.unitPrice * item.quantity).toStringAsFixed(0)}');
+      buffer.writeln('${item.name} x${item.quantity} = ₹${(item.unitPrice * item.quantity).toStringAsFixed(2)}');
     }
     buffer.writeln('---------------------------');
     buffer.writeln('Subtotal: ₹${_currentInvoice.subtotal.toStringAsFixed(2)}');
@@ -570,7 +570,7 @@ class _BillDetailDialogState extends ConsumerState<BillDetailDialog> {
                                     Expanded(
                                       flex: 2,
                                       child: Text(
-                                        '₹${item.unitPrice.toStringAsFixed(0)}',
+                                        '₹${item.unitPrice.toStringAsFixed(2)}',
                                         textAlign: TextAlign.right,
                                         style: const TextStyle(fontSize: 12),
                                       ),
@@ -578,7 +578,7 @@ class _BillDetailDialogState extends ConsumerState<BillDetailDialog> {
                                     Expanded(
                                       flex: 2,
                                       child: Text(
-                                        '₹${(item.unitPrice * item.quantity).toStringAsFixed(0)}',
+                                        '₹${(item.unitPrice * item.quantity).toStringAsFixed(2)}',
                                         textAlign: TextAlign.right,
                                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
                                       ),
@@ -643,9 +643,9 @@ class _BillDetailDialogState extends ConsumerState<BillDetailDialog> {
                                 ),
                                 const SizedBox(height: 6),
                                 if (inv.cashPaid > 0)
-                                  _buildPaymentRow('Cash Paid', '₹${inv.cashPaid.toStringAsFixed(2)}', Colors.green),
+                                  _buildPaymentRow('Cash Paid', '₹${inv.cashPaid.toStringAsFixed(2)}', isDark ? AppColors.paymentCashDark : AppColors.paymentCash),
                                 if (inv.upiPaid > 0)
-                                  _buildPaymentRow('UPI Paid', '₹${inv.upiPaid.toStringAsFixed(2)}', Colors.blue),
+                                  _buildPaymentRow('UPI Paid', '₹${inv.upiPaid.toStringAsFixed(2)}', isDark ? AppColors.paymentUpiDark : AppColors.paymentUpi),
                                 if (inv.creditAmount > 0)
                                   _buildPaymentRow('Khata Credit (Udhar)', '₹${inv.creditAmount.toStringAsFixed(2)}', Colors.orange),
                                 if (inv.splitSummary != null) ...[

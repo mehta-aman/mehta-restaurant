@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme.dart';
+import '../../core/workspace_header.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import '../../services/kitchen_audio_service.dart';
@@ -172,27 +173,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
     required bool isMuted,
   }) {
     return Container(
-      margin: EdgeInsets.fromLTRB(
-        isMobile ? 10 : 20,
-        isMobile ? 10 : 16,
-        isMobile ? 10 : 20,
-        8,
-      ),
-      padding: EdgeInsets.all(isMobile ? 12 : 18),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.border,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+      padding: EdgeInsets.fromLTRB(isMobile ? 12 : 24, 16, isMobile ? 12 : 24, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -204,14 +185,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Kitchen Orders (KDS)',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
+                    const Expanded(child: WorkspaceTitle('Orders', compact: true)),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -331,14 +305,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                 // Title and Metrics Badges
                 Row(
                   children: [
-                    const Text(
-                      'Kitchen Orders (KDS)',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
+                    const WorkspaceTitle('Orders'),
                     const SizedBox(width: 14),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -834,7 +801,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E293B) : AppColors.background,
+                        color: isDark ? AppColors.darkSurface : AppColors.background,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
                       ),
@@ -876,7 +843,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
           // Footer Action
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            color: isDark ? const Color(0xFF1E293B) : AppColors.borderSubtle,
+            color: isDark ? AppColors.darkSurface : AppColors.borderSubtle,
             child: Row(
               children: [
                 if (ticket.status == KotState.newTicket)

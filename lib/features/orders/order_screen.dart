@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import '../billing/billing_dialog.dart';
+import 'weight_dialog.dart';
 
 class OrderScreen extends ConsumerStatefulWidget {
   final String tableNumber;
@@ -48,37 +49,14 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final allMenu = ref.watch(menuProvider);
-    final collections = ref.watch(menuCollectionsProvider);
+    final visibleMenu = ref.watch(salesMenuProvider);
     final orders = ref.watch(ordersProvider);
     final order = orders[widget.tableNumber];
     final settings = ref.watch(settingsProvider);
     final tables = ref.watch(tablesProvider);
     final currentTable = tables.where((t) => t.tableNumber == widget.tableNumber).firstOrNull;
 
-    final hiddenCollectionsLower = {
-      for (final c in collections)
-        if (!c.isActive) c.name.trim().toLowerCase(),
-    };
-    final visibleMenu = allMenu
-        .where((m) => !hiddenCollectionsLower.contains(m.category.trim().toLowerCase()))
-        .toList();
-
-    final orderedCategories = <String>[];
-    final seenLower = <String>{};
-    for (final c in collections) {
-      if (c.isActive && seenLower.add(c.name.trim().toLowerCase())) {
-        if (visibleMenu.any((m) => m.category.trim().toLowerCase() == c.name.trim().toLowerCase())) {
-          orderedCategories.add(c.name);
-        }
-      }
-    }
-    for (final m in visibleMenu) {
-      if (seenLower.add(m.category.trim().toLowerCase())) {
-        orderedCategories.add(m.category);
-      }
-    }
-    final categories = ['All', ...orderedCategories];
+    final categories = ref.watch(salesCategoriesProvider);
     final activeCategory = categories.contains(_selectedCategory) ? _selectedCategory : 'All';
 
     final filteredMenu = visibleMenu.where((item) {
@@ -544,7 +522,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                                     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                                   ),
                                   Text(
-                                    '₹${item.unitPrice.toStringAsFixed(0)} each',
+                                    '₹${item.unitPrice.toStringAsFixed(2)} each',
                                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                                   ),
                                 ],
@@ -582,7 +560,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              '₹${item.totalPrice.toStringAsFixed(0)}',
+                              '₹${item.totalPrice.toStringAsFixed(2)}',
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                             ),
                           ],
@@ -643,7 +621,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                         Text('Packaging Box Charges:'),
                       ],
                     ),
-                    Text('₹${order.packagingCharge.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFD97706))),
+                    Text('₹${order.packagingCharge.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFD97706))),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -660,7 +638,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                           decoration: BoxDecoration(
                             color: (order.packagingCharge == amt)
                                 ? const Color(0xFFD97706).withValues(alpha: 0.2)
-                                : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : Colors.grey.shade200),
+                                : (Theme.of(context).brightness == Brightness.dark ? AppColors.darkSurface : Colors.grey.shade200),
                             borderRadius: BorderRadius.circular(4),
                             border: Border.all(
                               color: (order.packagingCharge == amt) ? const Color(0xFFD97706) : Colors.transparent,
@@ -687,7 +665,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Total Amount:', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const Expanded(child: Text('Total Amount:', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
                   Text('₹${order.grandTotal.toStringAsFixed(2)}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.primary)),
                 ],
               ),
@@ -751,13 +729,13 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
       clipBehavior: Clip.antiAlias,
       elevation: isSoldOut ? 0 : 1,
       color: isSoldOut
-          ? (isDark ? const Color(0xFF1E293B).withValues(alpha: 0.5) : Colors.grey.shade100)
+          ? (isDark ? AppColors.darkSurface.withValues(alpha: 0.5) : Colors.grey.shade100)
           : null,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
           color: isSoldOut
-              ? (isDark ? const Color(0xFF334155) : Colors.grey.shade300)
+              ? (isDark ? AppColors.darkBorder : Colors.grey.shade300)
               : (isDark ? AppColors.darkBorder : AppColors.border),
         ),
       ),
@@ -772,8 +750,23 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                   ),
                 );
               }
-            : () {
-                ref.read(ordersProvider.notifier).addItemToOrder(widget.tableNumber, item);
+            : () async {
+                WeighedPortion? portion;
+                if (item.soldByWeight) {
+                  portion = await showDialog<WeighedPortion>(
+                    context: context,
+                    builder: (_) => WeightDialog(item: item, canEditRate: ref.read(currentStaffProvider).canEditMenu),
+                  );
+                  if (!mounted || portion == null) return;
+                  final current = ref.read(salesMenuProvider).where((m) => m.id == item.id).firstOrNull;
+                  if (current == null || !current.isAvailable || !current.soldByWeight || current.price != item.price) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('The menu changed. Select an available item again.')),
+                    );
+                    return;
+                  }
+                }
+                ref.read(ordersProvider.notifier).addItemToOrder(widget.tableNumber, item, portion: portion);
               },
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -850,24 +843,24 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '₹${item.price.toStringAsFixed(0)}',
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
+                    item.soldByWeight ? item.priceLabel : '₹${item.price.toStringAsFixed(2)}',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                       color: isSoldOut ? Colors.grey : (isDark ? const Color(0xFFFF7043) : AppColors.primary),
                     ),
-                  ),
+                  ))),
                   Container(
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
                       color: isSoldOut
-                          ? (isDark ? const Color(0xFF1E293B) : Colors.grey.shade200)
-                          : (isDark ? const Color(0xFF334155) : AppColors.primaryLight),
+                          ? (isDark ? AppColors.darkSurface : Colors.grey.shade200)
+                          : (isDark ? AppColors.darkBorder : AppColors.primaryLight),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(
-                      isSoldOut ? Icons.block : Icons.add,
+                      isSoldOut ? Icons.block : item.soldByWeight ? Icons.scale_outlined : Icons.add,
                       size: 16,
                       color: isSoldOut
                           ? Colors.grey.shade500

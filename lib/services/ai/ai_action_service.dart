@@ -616,7 +616,7 @@ class AiActionService {
       );
     }
 
-    final List<MenuItem> menu = ref.read(menuProvider);
+    final List<MenuItem> menu = ref.read(salesMenuProvider);
     final List<({MenuItem item, int qty, String? notes})> resolvedAdds = [];
 
     for (final raw in itemsToAdd) {
@@ -626,6 +626,10 @@ class AiActionService {
 
       final m = menu.where((i) => i.name.toLowerCase().contains(name)).firstOrNull;
       if (m != null) {
+        if (m.soldByWeight) {
+          return AiToolResult(toolName: 'prepare_order_change', success: false,
+            summary: 'Enter the weight for ${m.name} on the order screen.');
+        }
         resolvedAdds.add((item: m, qty: qty, notes: notes));
       }
     }
@@ -686,7 +690,8 @@ class AiActionService {
     final refNum = args['reference_number']?.toString().trim();
     final note = args['note']?.toString().trim();
 
-    if (idOrName.isEmpty || amount <= 0) {
+    if (idOrName.isEmpty || !amount.isFinite || amount <= 0 || amount > 99999999.99 ||
+        (amount * 100 - (amount * 100).round()).abs() > 0.000001) {
       return const AiToolResult(
         toolName: 'prepare_payment',
         success: false,
@@ -706,11 +711,16 @@ class AiActionService {
     }
 
     final currentBal = ref.read(ledgerProvider.notifier).getCustomerBalance(matched.id);
-    final newBal = (currentBal - amount).clamp(0.0, double.infinity);
+    if (amount > currentBal) {
+      return const AiToolResult(toolName: 'prepare_payment', success: false,
+          summary: 'Payment exceeds the outstanding balance.');
+    }
+    final newBal = ((currentBal - amount) * 100).round() / 100;
 
     final token = AiConfirmationManager.issueToken(
       operationName: 'prepare_payment',
       validatedParameters: {
+        'expected_balance': currentBal,
         'customer_id': matched.id,
         'customer_name': matched.name,
         'amount': amount,
@@ -725,7 +735,7 @@ class AiActionService {
     return AiToolResult(
       toolName: 'prepare_payment',
       success: true,
-      summary: 'Record $paymentMode payment of ₹${amount.toStringAsFixed(0)} from ${matched.name}. (Khata: ₹${currentBal.toStringAsFixed(0)} ➔ ₹${newBal.toStringAsFixed(0)}).',
+      summary: 'Record $paymentMode payment of ₹${amount.toStringAsFixed(2)} from ${matched.name}. (Khata: ₹${currentBal.toStringAsFixed(2)} ➔ ₹${newBal.toStringAsFixed(2)}).',
       confirmationToken: token,
       data: {
         'preview_type': 'payment_settlement',
@@ -778,11 +788,11 @@ class AiActionService {
       );
     }
 
-    if (creditAmount > 0 && (custName == null || custName.isEmpty)) {
+    if (creditAmount > 0 && (custName == null || custName.isEmpty || custPhone == null || custPhone.isEmpty)) {
       return const AiToolResult(
         toolName: 'prepare_invoice',
         success: false,
-        summary: 'Customer name is required when billing on Khata (Credit).',
+        summary: 'Customer name and phone are required when billing on Khata (Credit).',
       );
     }
 
@@ -1061,7 +1071,11 @@ class AiActionService {
       isAvailable: true,
     );
 
-    ref.read(menuProvider.notifier).addItem(newItem);
+    final bool saved = await ref.read(menuProvider.notifier).addItem(newItem);
+    if (!saved) {
+      return const AiToolResult(toolName:'execute_menu_item_create',success:false,
+        summary:'Could not save the dish. Verify that the collection still exists.');
+    }
 
     return AiToolResult(
       toolName: 'execute_menu_item_create',
@@ -1091,7 +1105,11 @@ class AiActionService {
       stockQuantity: (p['stock_quantity'] as num?)?.toInt(),
     );
 
-    ref.read(menuProvider.notifier).updateItem(updated);
+    final bool saved = await ref.read(menuProvider.notifier).updateItem(updated);
+    if (!saved) {
+      return const AiToolResult(toolName:'execute_menu_item_update',success:false,
+        summary:'Could not save the dish. Verify that the collection still exists.');
+    }
 
     return AiToolResult(
       toolName: 'execute_menu_item_update',
@@ -1105,6 +1123,13 @@ class AiActionService {
     final items = (p['items'] as List).cast<Map<String, dynamic>>();
     final mode = p['mode'] as String? ?? 'upsert';
 
+    if (SupabaseService.isInitialized) {
+      final result = await SupabaseService.importMenuItemsBatch(items:items,mode:mode,staffId:staff.id);
+      await ref.read(menuProvider.notifier).syncWithCloud();
+      await ref.read(menuCollectionsProvider.notifier).syncWithCloud();
+      return AiToolResult(toolName:'execute_bulk_menu_import',success:result['success']==true,
+        summary:result['message']?.toString() ?? (result['success']==true?'Menu import complete.':'Menu import failed.'),data:result);
+    }
     int addedCount = 0;
     for (final it in items) {
       final name = it['name'] as String;
@@ -1124,15 +1149,6 @@ class AiActionService {
       );
       ref.read(menuProvider.notifier).addItem(newItem);
       addedCount++;
-    }
-
-    // Also trigger cloud batch RPC if connected
-    if (SupabaseService.isInitialized) {
-      SupabaseService.importMenuItemsBatch(
-        items: items,
-        mode: mode,
-        staffId: staff.id,
-      );
     }
 
     return AiToolResult(
@@ -1211,7 +1227,7 @@ class AiActionService {
 
     ref.read(ordersProvider.notifier).initializeOrder(tableNum);
 
-    final List<MenuItem> menu = ref.read(menuProvider);
+    final List<MenuItem> menu = ref.read(salesMenuProvider);
     for (final a in adds) {
       final item = menu.where((m) => m.id == a['id'] || m.name == a['name']).firstOrNull;
       if (item != null) {
@@ -1244,21 +1260,23 @@ class AiActionService {
     final note = p['note'] as String?;
     final refNum = p['reference_number'] as String?;
 
-    ref.read(ledgerProvider.notifier).recordPayment(
-      customerId: customerId,
-      amount: amount,
-      paymentMode: paymentMode,
-      referenceNumber: refNum,
-      note: note ?? 'AI Assistant confirmed settlement',
+    final LedgerNotifier ledger = ref.read(ledgerProvider.notifier);
+    if (ledger.getCustomerBalance(customerId) != p['expected_balance']) {
+      return const AiToolResult(toolName: 'execute_payment', success: false,
+          summary: 'Balance changed. Review the payment again.');
+    }
+    final result = await ledger.recordPayment(
+      customerId: customerId, amount: amount, paymentMode: paymentMode,
+      referenceNumber: refNum, note: note ?? 'AI Assistant confirmed settlement',
     );
-
-    final newBal = ref.read(ledgerProvider.notifier).getCustomerBalance(customerId);
-
+    if (!result.success) {
+      return AiToolResult(toolName: 'execute_payment', success: false, summary: result.message);
+    }
     return AiToolResult(
       toolName: 'execute_payment',
       success: true,
-      summary: 'Recorded $paymentMode payment of ₹${amount.toStringAsFixed(0)} for ${p['customer_name']}. Remaining Khata: ₹${newBal.toStringAsFixed(0)}.',
-      data: {'customer_id': customerId, 'amount': amount, 'new_balance': newBal},
+      summary: "${result.message} Remaining Khata for ${p['customer_name']}: ₹${result.balance!.toStringAsFixed(2)}.",
+      data: {'customer_id': customerId, 'amount': amount, 'new_balance': result.balance},
     );
   }
 
@@ -1267,14 +1285,19 @@ class AiActionService {
     final Map<String, Order> orders = ref.read(ordersProvider);
     final activeOrder = orders[tableNum];
 
-    final invId = _uuid.v4();
-    final invNum = 'MR-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-
-    final invoice = Invoice(
-      id: invId,
-      invoiceNumber: invNum,
+    if (activeOrder == null || activeOrder.id != p['order_id'] ||
+        activeOrder.grandTotal != p['grand_total'] ||
+        activeOrder.items.length != p['items_count']) {
+      return const AiToolResult(
+        toolName: 'execute_invoice', success: false,
+        summary: 'The order changed. Review it before billing.',
+      );
+    }
+    final draft = Invoice(
+      id: activeOrder.id,
+      invoiceNumber: '',
       tableNumber: tableNum,
-      items: activeOrder?.items ?? [],
+      items: activeOrder.items,
       subtotal: (p['subtotal'] as num).toDouble(),
       taxAmount: (p['tax_amount'] as num).toDouble(),
       grandTotal: (p['grand_total'] as num).toDouble(),
@@ -1286,27 +1309,15 @@ class AiActionService {
       issuedAt: DateTime.now(),
     );
 
-    // Save invoice
-    ref.read(invoicesProvider.notifier).addInvoice(invoice);
-
-    // If Khata credit, also record to ledger
-    if (invoice.creditAmount > 0 && invoice.customerName != null) {
-      final List<Customer> customers = ref.read(customersProvider);
-      final Customer? existing = customers.where((cu) => cu.name.toLowerCase() == invoice.customerName!.toLowerCase()).firstOrNull;
-      final Customer customer = existing ?? ref.read(customersProvider.notifier).addCustomer(
-        name: invoice.customerName!,
-        phone: invoice.customerPhone ?? '9876543210',
-      );
-      ref.read(ledgerProvider.notifier).addPendingBill(
-        customerId: customer.id,
-        amount: invoice.creditAmount,
-        referenceNumber: invNum,
-        description: 'Billed on Table $tableNum',
+    final Invoice? invoice = await ref.read(invoicesProvider.notifier)
+        .checkout(activeOrder, draft);
+    if (invoice == null) {
+      return const AiToolResult(
+        toolName: 'execute_invoice', success: false,
+        summary: 'Invoice not confirmed. Check invoice history before retrying.',
       );
     }
-
-    // Release table
-    ref.read(tablesProvider.notifier).releaseTable(tableNum);
+    final invNum = invoice.invoiceNumber;
 
     return AiToolResult(
       toolName: 'execute_invoice',

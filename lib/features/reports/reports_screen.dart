@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+
 import '../../core/theme.dart';
+import '../../core/workspace_header.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import '../../services/export_service.dart';
@@ -30,14 +33,20 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final invoices = ref.watch(invoicesProvider);
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, switch (_selectedTimeFilter) {
+      'Week' => now.day - now.weekday + 1,
+      'Month' => 1,
+      _ => now.day,
+    });
+    final invoices = ref
+        .watch(invoicesProvider)
+        .where((invoice) => !invoice.issuedAt.isBefore(start) && !invoice.issuedAt.isAfter(now))
+        .toList();
+    final hourly = List<double>.filled(8, 0);
     final settings = ref.watch(settingsProvider);
     final currentStaff = ref.watch(currentStaffProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isMobile = screenWidth < 750;
-    final isDesktop = screenWidth >= 1100;
-
     double totalSales = 0.0;
     double totalCash = 0.0;
     double totalUpi = 0.0;
@@ -46,6 +55,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     for (final inv in invoices) {
       if (inv.isVoided) continue;
+      hourly[inv.issuedAt.toLocal().hour ~/ 3] += inv.grandTotal;
       totalSales += inv.grandTotal;
       totalCash += inv.cashPaid;
       totalUpi += inv.upiPaid;
@@ -57,449 +67,379 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     final dateStr = DateFormat('d MMM y').format(DateTime.now());
 
-    return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
-      appBar: AppBar(
-        title: const Text('Reports & Analytics'),
-        actions: [
-          if (isMobile) ...[
-            IconButton(
-              icon: const Icon(Icons.send_to_mobile, color: Color(0xFF16A34A)),
-              tooltip: 'Send EOD WhatsApp Digest',
-              onPressed: invoices.isEmpty
-                  ? null
-                  : () => _showDailyWhatsappDigestDialog(
-                        context,
-                        ref,
-                        settings: settings,
-                        totalSales: totalSales,
-                        totalBills: invoices.length,
-                        cashCollected: totalCash,
-                        upiCollected: totalUpi,
-                        creditGiven: totalCredit,
-                      ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.download),
-              tooltip: 'Export Daily Sales (CSV)',
-              onPressed: invoices.isEmpty ? null : () => _exportCsv(context, invoices),
-            ),
-          ] else ...[
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF16A34A),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              icon: const Icon(Icons.chat, size: 16),
-              label: const Text('Daily WhatsApp Digest', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              onPressed: invoices.isEmpty
-                  ? null
-                  : () => _showDailyWhatsappDigestDialog(
-                        context,
-                        ref,
-                        settings: settings,
-                        totalSales: totalSales,
-                        totalBills: invoices.length,
-                        cashCollected: totalCash,
-                        upiCollected: totalUpi,
-                        creditGiven: totalCredit,
-                      ),
-            ),
-            const SizedBox(width: 8),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              icon: const Icon(Icons.download, size: 16),
-              label: const Text('Export CSV', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              onPressed: invoices.isEmpty ? null : () => _exportCsv(context, invoices),
-            ),
-            const SizedBox(width: 16),
-          ],
-        ],
-      ),
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Left Sub-nav (Desktop) matching reference
-          if (isDesktop)
-            Container(
-              width: 200,
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkCard : Colors.white,
-                border: Border(
-                  right: BorderSide(
-                    color: isDark ? AppColors.darkBorder : AppColors.border,
-                  ),
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final isMobile = bounds.maxWidth < 860;
+        return Scaffold(
+          backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
+          appBar: WorkspaceHeader(
+            'Reports',
+            subtitle: _selectedTimeFilter == 'Day'
+                ? dateStr
+                : "${DateFormat('d MMM').format(start)} – $dateStr",
+            actions: [
+              if (isMobile) ...[
+                IconButton(
+                  icon: const Icon(Icons.send_to_mobile, color: Color(0xFF16A34A)),
+                  tooltip: 'Send EOD WhatsApp Digest',
+                  onPressed: validBillsCount == 0 || _selectedTimeFilter != 'Day'
+                      ? null
+                      : () => _showDailyWhatsappDigestDialog(
+                          context,
+                          ref,
+                          settings: settings,
+                          totalSales: totalSales,
+                          totalBills: validBillsCount,
+                          cashCollected: totalCash,
+                          upiCollected: totalUpi,
+                          creditGiven: totalCredit,
+                        ),
                 ),
-              ),
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
-                itemCount: _reportTypes.length,
-                itemBuilder: (context, i) {
-                  final reportType = _reportTypes[i];
-                  final isSelected = reportType == _selectedReportType;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: InkWell(
-                      onTap: () => setState(() => _selectedReportType = reportType),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? AppColors.primary
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
+                IconButton(
+                  icon: const Icon(Icons.download),
+                  tooltip: 'Export Sales (CSV)',
+                  onPressed: invoices.isEmpty ? null : () => _exportCsv(context, invoices, start),
+                ),
+              ] else ...[
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.chat, size: 16),
+                  label: const Text('Daily WhatsApp Digest', style: WorkspaceHeader.actionStyle),
+                  onPressed: validBillsCount == 0 || _selectedTimeFilter != 'Day'
+                      ? null
+                      : () => _showDailyWhatsappDigestDialog(
+                          context,
+                          ref,
+                          settings: settings,
+                          totalSales: totalSales,
+                          totalBills: validBillsCount,
+                          cashCollected: totalCash,
+                          upiCollected: totalUpi,
+                          creditGiven: totalCredit,
                         ),
-                        child: Text(
-                          reportType,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                            color: isSelected
-                                ? Colors.white
-                                : (isDark ? AppColors.darkTextSecondary : AppColors.textPrimary),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  icon: const Icon(Icons.download, size: 16),
+                  label: const Text('Export CSV', style: WorkspaceHeader.actionStyle),
+                  onPressed: invoices.isEmpty ? null : () => _exportCsv(context, invoices, start),
+                ),
+              ],
+            ],
+          ),
+          body: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              bounds.maxWidth < 680 ? 12 : 24,
+              4,
+              bounds.maxWidth < 680 ? 12 : 24,
+              100,
             ),
-
-          // Main Content
-          Expanded(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.all(isMobile ? 14 : 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Header: Title + Date Range + Time Filter Pills
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _selectedReportType,
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                              letterSpacing: -0.4,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    DropdownButton<String>(
+                      value: _selectedReportType,
+                      items: [
+                        for (final type in _reportTypes)
+                          DropdownMenuItem(
+                            value: type,
+                            child: Text(
+                              type,
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                             ),
                           ),
-                          const SizedBox(height: 4),
+                      ],
+                      onChanged: (type) => setState(() => _selectedReportType = type!),
+                    ),
+                    // Filter Pills (Day / Week / Month)
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
+                      ),
+                      child: Wrap(
+                        children: ['Day', 'Week', 'Month'].map((filter) {
+                          final isSel = _selectedTimeFilter == filter;
+                          return InkWell(
+                            onTap: () => setState(() => _selectedTimeFilter = filter),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: isSel ? AppColors.navActiveBg : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                filter,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: isSel ? FontWeight.bold : FontWeight.w600,
+                                  color: isSel
+                                      ? Colors.white
+                                      : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 20),
+
+                Flex(
+                  direction: bounds.maxWidth < 540 ? Axis.vertical : Axis.horizontal,
+                  crossAxisAlignment: bounds.maxWidth < 540
+                      ? CrossAxisAlignment.stretch
+                      : CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: [
+                    for (final metric in [
+                      ('Total Sales', '₹${NumberFormat('#,##0.00').format(totalSales)}'),
+                      ('Total Orders', '$validBillsCount'),
+                      ('Avg. Order Value', '₹${NumberFormat('#,##0.00').format(avgOrderValue)}'),
+                    ])
+                      if (bounds.maxWidth < 540)
+                        _buildMetricCard(metric.$1, metric.$2, isDark)
+                      else
+                        Expanded(child: _buildMetricCard(metric.$1, metric.$2, isDark)),
+                  ],
+                ),
+                const SizedBox(height: 24),
+
+                // Charts Row: Hourly Bar Chart + Payment Methods Donut Chart
+                if (isMobile) ...[
+                  _buildHourlySalesCard(isDark, hourly),
+                  const SizedBox(height: 20),
+                  _buildPaymentMethodsCard(totalCash, totalUpi, totalCredit, isDark),
+                ] else ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: _buildHourlySalesCard(isDark, hourly)),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        flex: 2,
+                        child: _buildPaymentMethodsCard(totalCash, totalUpi, totalCredit, isDark),
+                      ),
+                    ],
+                  ),
+                ],
+
+                const SizedBox(height: 28),
+
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      'Completed Invoices',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      '${invoices.length} Bills Issued',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                if (invoices.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(40),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.darkCard : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
+                    ),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          const Icon(Icons.receipt_outlined, size: 44, color: AppColors.textSecondary),
+                          const SizedBox(height: 12),
                           Text(
-                            '$dateStr - $dateStr',
+                            'No bills for this period.',
                             style: TextStyle(
-                              fontSize: 12.5,
-                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                             ),
                           ),
                         ],
                       ),
-                      // Filter Pills (Day / Week / Month)
-                      Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isDark ? AppColors.darkBorder : AppColors.border,
-                          ),
-                        ),
-                        child: Row(
-                          children: ['Day', 'Week', 'Month'].map((filter) {
-                            final isSel = _selectedTimeFilter == filter;
-                            return InkWell(
-                              onTap: () => setState(() => _selectedTimeFilter = filter),
-                              borderRadius: BorderRadius.circular(8),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: isSel ? AppColors.primary : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  filter,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: isSel ? FontWeight.bold : FontWeight.w600,
-                                    color: isSel ? Colors.white : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Top 3 Metric Summary Cards matching reference
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildMetricCard(
-                          'Total Sales',
-                          '₹ ${NumberFormat('#,##0').format(totalSales)}',
-                          '+12%',
-                          true,
-                          isDark,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildMetricCard(
-                          'Total Orders',
-                          '$validBillsCount',
-                          '+8%',
-                          true,
-                          isDark,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildMetricCard(
-                          'Avg. Order Value',
-                          '₹ ${NumberFormat('#,##0').format(avgOrderValue)}',
-                          '+5%',
-                          true,
-                          isDark,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // Charts Row: Hourly Bar Chart + Payment Methods Donut Chart
-                  if (isMobile) ...[
-                    _buildHourlySalesCard(isDark),
-                    const SizedBox(height: 20),
-                    _buildPaymentMethodsCard(totalCash, totalUpi, totalCredit, isDark),
-                  ] else ...[
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 3, child: _buildHourlySalesCard(isDark)),
-                        const SizedBox(width: 20),
-                        Expanded(flex: 2, child: _buildPaymentMethodsCard(totalCash, totalUpi, totalCredit, isDark)),
-                      ],
                     ),
-                  ],
+                  )
+                else
+                  Container(
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.darkCard : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: invoices.length,
+                        separatorBuilder: (context, index) =>
+                            Divider(height: 1, color: isDark ? AppColors.darkBorder : AppColors.border),
+                        itemBuilder: (context, index) {
+                          final inv = invoices[index];
+                          final timeStr = DateFormat('hh:mm a').format(inv.issuedAt);
 
-                  const SizedBox(height: 28),
-
-                  // Completed Invoices Table
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Completed Invoices',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        '${invoices.length} Bills Issued',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  if (invoices.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(40),
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkCard : Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
-                      ),
-                      child: Center(
-                        child: Column(
-                          children: [
-                            const Icon(Icons.receipt_outlined, size: 44, color: AppColors.textSecondary),
-                            const SizedBox(height: 12),
-                            Text(
-                              'No bills generated today yet.',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            leading: CircleAvatar(
+                              backgroundColor: inv.isVoided
+                                  ? Colors.grey.shade300
+                                  : AppColors.primary.withValues(alpha: 0.12),
+                              child: Icon(
+                                inv.isVoided ? Icons.block : Icons.receipt_long,
+                                color: inv.isVoided ? Colors.grey : AppColors.primary,
+                                size: 18,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    )
-                  else
-                    Container(
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkCard : Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: invoices.length,
-                          separatorBuilder: (context, index) => Divider(
-                            height: 1,
-                            color: isDark ? AppColors.darkBorder : AppColors.border,
-                          ),
-                          itemBuilder: (context, index) {
-                            final inv = invoices[index];
-                            final timeStr = DateFormat('hh:mm a').format(inv.issuedAt);
-
-                            return ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              leading: CircleAvatar(
-                                backgroundColor: inv.isVoided
-                                    ? Colors.grey.shade300
-                                    : AppColors.primary.withValues(alpha: 0.12),
-                                child: Icon(
-                                  inv.isVoided ? Icons.block : Icons.receipt_long,
-                                  color: inv.isVoided ? Colors.grey : AppColors.primary,
-                                  size: 18,
+                            title: Row(
+                              children: [
+                                Text(
+                                  inv.invoiceNumber,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13.5,
+                                    decoration: inv.isVoided ? TextDecoration.lineThrough : null,
+                                    color: inv.isVoided
+                                        ? Colors.grey
+                                        : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                                  ),
                                 ),
-                              ),
-                              title: Row(
-                                children: [
-                                  Text(
-                                    inv.invoiceNumber,
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'Table ${inv.tableNumber}',
                                     style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13.5,
-                                      decoration: inv.isVoided ? TextDecoration.lineThrough : null,
-                                      color: inv.isVoided ? Colors.grey : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
+                                ),
+                                if (inv.isVoided) ...[
+                                  const SizedBox(width: 6),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
+                                      color: Colors.red.withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
-                                    child: Text(
-                                      'Table ${inv.tableNumber}',
-                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                                    child: const Text(
+                                      'VOIDED',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.red,
+                                      ),
                                     ),
                                   ),
-                                  if (inv.isVoided) ...[
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: Colors.red.withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Text(
-                                        'VOIDED',
-                                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.red),
-                                      ),
-                                    ),
-                                  ],
                                 ],
-                              ),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  '$timeStr • ${inv.items.length} items • ${inv.customerName ?? "Guest"}',
-                                  style: TextStyle(fontSize: 12, color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                              ],
+                            ),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '$timeStr • ${inv.items.length} items • ${inv.customerName ?? "Guest"}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                                 ),
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    '₹${inv.grandTotal.toStringAsFixed(0)}',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      decoration: inv.isVoided ? TextDecoration.lineThrough : null,
-                                      color: inv.isVoided ? Colors.grey : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
-                                    ),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '₹${inv.grandTotal.toStringAsFixed(2)}',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    decoration: inv.isVoided ? TextDecoration.lineThrough : null,
+                                    color: inv.isVoided
+                                        ? Colors.grey
+                                        : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
                                   ),
-                                  const SizedBox(width: 10),
-                                  PopupMenuButton<String>(
-                                    icon: const Icon(Icons.more_vert, size: 18),
-                                    onSelected: (val) {
-                                      if (val == 'reprint') {
-                                        PrinterService.printReceipt(
-                                          invoice: inv,
-                                          settings: settings,
-                                        );
-                                      } else if (val == 'void' && !inv.isVoided) {
-                                        _showVoidDialog(context, ref, inv);
-                                      }
-                                    },
-                                    itemBuilder: (ctx) => [
+                                ),
+                                const SizedBox(width: 10),
+                                PopupMenuButton<String>(
+                                  icon: const Icon(Icons.more_vert, size: 18),
+                                  onSelected: (val) {
+                                    if (val == 'reprint') {
+                                      PrinterService.printReceipt(invoice: inv, settings: settings);
+                                    } else if (val == 'void' && !inv.isVoided) {
+                                      _showVoidDialog(context, ref, inv);
+                                    }
+                                  },
+                                  itemBuilder: (ctx) => [
+                                    const PopupMenuItem(
+                                      value: 'reprint',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.print, size: 16),
+                                          SizedBox(width: 8),
+                                          Text('Reprint Bill'),
+                                        ],
+                                      ),
+                                    ),
+                                    if (!inv.isVoided && currentStaff.canEditMenu)
                                       const PopupMenuItem(
-                                        value: 'reprint',
+                                        value: 'void',
                                         child: Row(
                                           children: [
-                                            Icon(Icons.print, size: 16),
+                                            Icon(Icons.cancel_outlined, size: 16, color: Colors.red),
                                             SizedBox(width: 8),
-                                            Text('Reprint Bill'),
+                                            Text('Void Bill', style: TextStyle(color: Colors.red)),
                                           ],
                                         ),
                                       ),
-                                      if (!inv.isVoided && currentStaff.canEditMenu)
-                                        const PopupMenuItem(
-                                          value: 'void',
-                                          child: Row(
-                                            children: [
-                                              Icon(Icons.cancel_outlined, size: 16, color: Colors.red),
-                                              SizedBox(width: 8),
-                                              Text('Void Bill', style: TextStyle(color: Colors.red)),
-                                            ],
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildMetricCard(
-    String title,
-    String value,
-    String trend,
-    bool isPositive,
-    bool isDark,
-  ) {
+  Widget _buildMetricCard(String title, String value, bool isDark) {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -507,11 +447,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
         ],
       ),
       child: Column(
@@ -529,29 +465,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           Text(
             value,
             style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
               color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
               letterSpacing: -0.4,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: AppColors.statusAvailableBg,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.arrow_upward, size: 10, color: AppColors.statusAvailable),
-                const SizedBox(width: 2),
-                Text(
-                  trend,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.statusAvailable),
-                ),
-              ],
             ),
           ),
         ],
@@ -559,7 +476,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _buildHourlySalesCard(bool isDark) {
+  Widget _buildHourlySalesCard(bool isDark, List<double> hourly) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -571,10 +488,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Hourly Sales',
+            'Sales by time • 3-hour intervals',
             style: TextStyle(
               fontSize: 15,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
             ),
           ),
@@ -582,9 +499,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           SizedBox(
             height: 160,
             width: double.infinity,
-            child: CustomPaint(
-              painter: _HourlyBarChartPainter(isDark: isDark),
-            ),
+            child: hourly.every((value) => value == 0)
+                ? const Center(child: Text('No sales for this period'))
+                : CustomPaint(
+                    painter: _HourlyBarChartPainter(isDark: isDark, values: hourly),
+                  ),
           ),
         ],
       ),
@@ -593,9 +512,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   Widget _buildPaymentMethodsCard(double cash, double upi, double credit, bool isDark) {
     final total = cash + upi + credit;
-    final upiPercent = total > 0 ? ((upi / total) * 100).round() : 68;
-    final cashPercent = total > 0 ? ((cash / total) * 100).round() : 25;
-    final creditPercent = total > 0 ? (100 - upiPercent - cashPercent) : 7;
+    final upiPercent = total > 0 ? ((upi / total) * 100).round() : 0;
+    final cashPercent = total > 0 ? ((cash / total) * 100).round() : 0;
+    final creditPercent = total > 0 ? ((credit / total) * 100).round() : 0;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -611,39 +530,61 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             'Payment Methods',
             style: TextStyle(
               fontSize: 15,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
             ),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              SizedBox(
-                width: 100,
-                height: 100,
-                child: CustomPaint(
-                  painter: _DonutChartPainter(
-                    upiRatio: upiPercent / 100,
-                    cashRatio: cashPercent / 100,
-                    creditRatio: creditPercent / 100,
+          if (total == 0)
+            const SizedBox(height: 160, child: Center(child: Text('No payments for this period')))
+          else
+            Wrap(
+              spacing: 20,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 100,
+                  height: 100,
+                  child: CustomPaint(
+                    painter: _DonutChartPainter(
+                      isDark: isDark,
+                      upiRatio: total > 0 ? upi / total : 0,
+                      cashRatio: total > 0 ? cash / total : 0,
+                      creditRatio: total > 0 ? credit / total : 0,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 20),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildPaymentLegend('UPI', '$upiPercent%', const Color(0xFF0284C7), isDark),
-                    const SizedBox(height: 8),
-                    _buildPaymentLegend('Cash', '$cashPercent%', const Color(0xFF10B981), isDark),
-                    const SizedBox(height: 8),
-                    _buildPaymentLegend('Credit', '$creditPercent%', AppColors.primary, isDark),
-                  ],
+                SizedBox(
+                  width: 136,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildPaymentLegend(
+                        'UPI',
+                        '$upiPercent%',
+                        isDark ? AppColors.paymentUpiDark : AppColors.paymentUpi,
+                        isDark,
+                      ),
+                      const SizedBox(height: 8),
+                      _buildPaymentLegend(
+                        'Cash',
+                        '$cashPercent%',
+                        isDark ? AppColors.paymentCashDark : AppColors.paymentCash,
+                        isDark,
+                      ),
+                      const SizedBox(height: 8),
+                      _buildPaymentLegend(
+                        'Credit',
+                        '$creditPercent%',
+                        isDark ? AppColors.terracottaDark : AppColors.primary,
+                        isDark,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
         ],
       ),
     );
@@ -679,27 +620,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  void _exportCsv(BuildContext context, List<Invoice> invoices) {
+  void _exportCsv(BuildContext context, List<Invoice> invoices, DateTime start) {
     final csvData = ExportService.generateDailySalesCsv(
       invoices: invoices,
       date: DateTime.now(),
+      startDate: start,
     );
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Daily Sales Export (CSV / Excel)'),
-        content: SizedBox(
-          width: 600,
-          child: SingleChildScrollView(
-            child: SelectableText(csvData),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
+        title: const Text('Sales Export (CSV / Excel)'),
+        content: SizedBox(width: 600, child: SingleChildScrollView(child: SelectableText(csvData))),
+        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
       ),
     );
   }
@@ -781,10 +713,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
@@ -792,7 +721,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   ? reasonController.text.trim()
                   : 'Voided by Manager';
               Navigator.of(ctx).pop();
-              final res = await ref.read(invoicesProvider.notifier).voidInvoice(invoice.invoiceNumber, reason);
+              final res = await ref
+                  .read(invoicesProvider.notifier)
+                  .voidInvoice(invoice.invoiceNumber, reason);
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -814,12 +745,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 class _HourlyBarChartPainter extends CustomPainter {
   final bool isDark;
 
-  _HourlyBarChartPainter({required this.isDark});
+  final List<double> values;
+  _HourlyBarChartPainter({required this.isDark, required this.values});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final bars = [0.2, 0.45, 0.35, 0.75, 0.55, 0.85, 0.95, 0.4];
-    final labels = ['10A', '12P', '2P', '4P', '6P', '8P', '9P', '10P'];
+    final peak = values.reduce((a, b) => a > b ? a : b);
+    final bars = values.map((v) => peak == 0 ? 0.0 : v / peak).toList();
+    final labels = ['00h', '03h', '06h', '09h', '12h', '15h', '18h', '21h'];
     final bottomOffset = 20.0;
     final chartHeight = size.height - bottomOffset;
 
@@ -827,7 +760,7 @@ class _HourlyBarChartPainter extends CustomPainter {
     final gap = (size.width - (bars.length * barWidth)) / (bars.length + 1);
 
     final paintBar = Paint()
-      ..color = AppColors.primary
+      ..color = isDark ? AppColors.terracottaDark : AppColors.primary
       ..style = PaintingStyle.fill;
 
     final textStyle = TextStyle(
@@ -841,10 +774,7 @@ class _HourlyBarChartPainter extends CustomPainter {
       final h = bars[i] * chartHeight;
       final y = chartHeight - h;
 
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(x, y, barWidth, h),
-        const Radius.circular(4),
-      );
+      final rect = RRect.fromRectAndRadius(Rect.fromLTWH(x, y, barWidth, h), const Radius.circular(4));
       canvas.drawRRect(rect, paintBar);
 
       // Label
@@ -855,16 +785,19 @@ class _HourlyBarChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _HourlyBarChartPainter oldDelegate) => oldDelegate.isDark != isDark;
+  bool shouldRepaint(covariant _HourlyBarChartPainter oldDelegate) =>
+      oldDelegate.isDark != isDark || oldDelegate.values != values;
 }
 
 // Donut Chart Painter
 class _DonutChartPainter extends CustomPainter {
+  final bool isDark;
   final double upiRatio;
   final double cashRatio;
   final double creditRatio;
 
   _DonutChartPainter({
+    required this.isDark,
     required this.upiRatio,
     required this.cashRatio,
     required this.creditRatio,
@@ -882,7 +815,7 @@ class _DonutChartPainter extends CustomPainter {
 
     // UPI Arc
     final upiPaint = Paint()
-      ..color = const Color(0xFF0284C7)
+      ..color = isDark ? AppColors.paymentUpiDark : AppColors.paymentUpi
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.butt;
@@ -892,7 +825,7 @@ class _DonutChartPainter extends CustomPainter {
 
     // Cash Arc
     final cashPaint = Paint()
-      ..color = const Color(0xFF10B981)
+      ..color = isDark ? AppColors.paymentCashDark : AppColors.paymentCash
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.butt;
@@ -902,7 +835,7 @@ class _DonutChartPainter extends CustomPainter {
 
     // Credit Arc
     final creditPaint = Paint()
-      ..color = AppColors.primary
+      ..color = isDark ? AppColors.terracottaDark : AppColors.primary
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.butt;
@@ -911,5 +844,9 @@ class _DonutChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DonutChartPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _DonutChartPainter oldDelegate) =>
+      oldDelegate.isDark != isDark ||
+      oldDelegate.upiRatio != upiRatio ||
+      oldDelegate.cashRatio != cashRatio ||
+      oldDelegate.creditRatio != creditRatio;
 }

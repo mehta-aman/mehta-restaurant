@@ -186,7 +186,7 @@ class _TableMergeDialogState extends ConsumerState<TableMergeDialog> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFEEF2FF),
+                  color: isDark ? AppColors.darkSurface : const Color(0xFFEEF2FF),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: const Color(0xFF6366F1).withValues(alpha: 0.25),

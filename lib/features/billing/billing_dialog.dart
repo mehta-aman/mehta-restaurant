@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
@@ -18,7 +17,7 @@ class BillingDialog extends ConsumerStatefulWidget {
 }
 
 class _BillingDialogState extends ConsumerState<BillingDialog> {
-  final _uuid = const Uuid();
+  bool _saving = false;
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
   late TextEditingController _cashController;
@@ -54,7 +53,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
 
     // Default to full UPI
     _cashController = TextEditingController(text: '0');
-    _upiController = TextEditingController(text: widget.order.grandTotal.toStringAsFixed(0));
+    _upiController = TextEditingController(text: widget.order.grandTotal.toStringAsFixed(2));
     _creditController = TextEditingController(text: '0');
     _recomputeSplits(2);
   }
@@ -85,12 +84,24 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
     final allocated = cash + upi + credit;
     final remaining = total - allocated;
 
-    final isBalanced = (remaining.abs() < 0.01) || (cash > total && upi == 0 && credit == 0);
+    final validAmounts = [cash, upi, credit].every((value) => value.isFinite &&
+        value >= 0 && value <= 99999999.99 && (value * 100 - (value * 100).round()).abs() < 0.000001);
+    final isBalanced = validAmounts && ((allocated * 100).round() == (total * 100).round() ||
+        (cash > total && upi == 0 && credit == 0));
     final changeDue = cash > total ? cash - total : 0.0;
 
     final allSplitsSettled = _splits.every((s) => s.isPaid || s.paymentMode == 'Credit');
     final canComplete = _isSplitMode ? allSplitsSettled : isBalanced;
 
+    if (_saving) {
+      return const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: Text('Confirming invoice…'),
+          content: LinearProgressIndicator(),
+        ),
+      );
+    }
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -204,12 +215,12 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: isDark
-                      ? const Color(0xFF1E293B)
+                      ? AppColors.darkSurface
                       : AppColors.primaryLight.withValues(alpha: 0.5),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: isDark
-                        ? const Color(0xFF334155)
+                        ? AppColors.darkBorder
                         : AppColors.primary.withValues(alpha: 0.2),
                   ),
                 ),
@@ -264,7 +275,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : AppColors.borderSubtle,
+                  color: isDark ? AppColors.darkSurface : AppColors.borderSubtle,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
@@ -383,7 +394,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                       onPressed: () {
                         setState(() {
                           _cashController.text = '0';
-                          _upiController.text = total.toStringAsFixed(0);
+                          _upiController.text = total.toStringAsFixed(2);
                           _creditController.text = '0';
                         });
                       },
@@ -393,7 +404,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                       label: const Text('Exact Cash'),
                       onPressed: () {
                         setState(() {
-                          _cashController.text = total.toStringAsFixed(0);
+                          _cashController.text = total.toStringAsFixed(2);
                           _upiController.text = '0';
                           _creditController.text = '0';
                         });
@@ -406,7 +417,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                         setState(() {
                           _cashController.text = '0';
                           _upiController.text = '0';
-                          _creditController.text = total.toStringAsFixed(0);
+                          _creditController.text = total.toStringAsFixed(2);
                         });
                       },
                     ),
@@ -429,7 +440,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                             orderNumber: widget.order.orderNumber,
                             onPaymentConfirmed: (confirmedAmt) {
                               setState(() {
-                                _upiController.text = confirmedAmt.toStringAsFixed(0);
+                                _upiController.text = confirmedAmt.toStringAsFixed(2);
                                 if (confirmedAmt >= total) {
                                   _cashController.text = '0';
                                   _creditController.text = '0';
@@ -441,7 +452,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                                     children: [
                                       const Icon(Icons.check_circle, color: Colors.white),
                                       const SizedBox(width: 8),
-                                      Text('UPI Payment of ₹${confirmedAmt.toStringAsFixed(0)} verified!'),
+                                      Text('UPI Payment of ₹${confirmedAmt.toStringAsFixed(2)} verified!'),
                                     ],
                                   ),
                                   backgroundColor: const Color(0xFF059669),
@@ -717,7 +728,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade50,
+                      color: isDark ? AppColors.darkSurface : Colors.grey.shade50,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: split.isPaid
@@ -881,11 +892,10 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                               return;
                             }
 
-                            final invNumber = ref.read(settingsProvider.notifier).getNextInvoiceNumber();
-
-                            final invoice = Invoice(
-                              id: _uuid.v4(),
-                              invoiceNumber: invNumber,
+                            if (_saving) return;
+                            final draft = Invoice(
+                              id: widget.order.id,
+                              invoiceNumber: '',
                               tableNumber: widget.order.tableNumber,
                               customerName: custName.isNotEmpty ? custName : null,
                               customerPhone: custPhone.isNotEmpty ? custPhone : null,
@@ -896,50 +906,44 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                               cashPaid: netCash,
                               upiPaid: netUpi,
                               creditAmount: netCredit,
-                              splits: _isSplitMode ? _splits : null,
-                              splitSummary: _isSplitMode ? '$_splitCount Payers • ₹${_splits.first.amount.toStringAsFixed(0)} each' : null,
+                              splits: _isSplitMode ? _splits.map((s) => s.copyWith()).toList() : null,
+                              splitSummary: _isSplitMode ? '$_splitCount payers • ₹${total.toStringAsFixed(2)} total' : null,
                             );
 
-                            ref.read(invoicesProvider.notifier).addInvoice(invoice);
-
-                            // Auto-decrement physical inventory for packaged goods & tracked items if tracking is enabled
-                            if (ref.read(settingsProvider).inventoryTrackingEnabled) {
-                              for (final item in widget.order.items) {
-                                ref.read(menuProvider.notifier).decrementStock(item.menuItemId, item.quantity);
-                              }
-                            }
-
-                            if (credit > 0) {
-                              final customer = ref.read(customersProvider.notifier).getOrCreate(custName, custPhone);
-                              ref.read(ledgerProvider.notifier).addEntry(
-                                LedgerEntry(
-                                  id: _uuid.v4(),
-                                  customerId: customer.id,
-                                  type: LedgerType.debit,
-                                  amount: netCredit,
-                                  referenceType: 'INVOICE',
-                                  referenceNumber: invNumber,
-                                  description: 'Dining bill credit • ${widget.order.tableNumber}',
+                            setState(() => _saving = true);
+                            final invoice = await ref.read(invoicesProvider.notifier)
+                                .checkout(widget.order, draft);
+                            if (!context.mounted) return;
+                            if (invoice == null) {
+                              setState(() => _saving = false);
+                              await showDialog<void>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Invoice not confirmed'),
+                                  content: const Text('Check invoice history and the active order before retrying. Do not collect payment again.'),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('Back to billing'),
+                                    ),
+                                  ],
                                 ),
                               );
+                              return;
                             }
-
-                            if (!widget.order.tableNumber.startsWith('Parcel')) {
-                              ref.read(tablesProvider.notifier).releaseTable(widget.order.tableNumber);
-                            }
-                            ref.read(ordersProvider.notifier).removeOrder(widget.order.tableNumber);
-
+                            final invNumber = invoice.invoiceNumber;
+                            final messenger = ScaffoldMessenger.of(context);
                             Navigator.of(context).pop();
 
                             if (settings.autoPrintReceipt) {
                               await PrinterService.printReceipt(invoice: invoice, settings: settings);
                             }
 
-                            if (context.mounted) {
+                            if (messenger.mounted) {
                               if (_isSplitMode) {
-                                ScaffoldMessenger.of(context).showSnackBar(
+                                messenger.showSnackBar(
                                   SnackBar(
-                                    content: Text('Split Bill $invNumber printed across $_splitCount payers!'),
+                                    content: Text('Split Bill $invNumber saved across $_splitCount payers!'),
                                     action: SnackBarAction(
                                       label: 'Print Payer Slips',
                                       textColor: const Color(0xFFC084FC),
@@ -956,9 +960,9 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                                   ),
                                 );
                               } else if (custPhone.isNotEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
+                                messenger.showSnackBar(
                                   SnackBar(
-                                    content: Text('Bill $invNumber printed!'),
+                                    content: Text('Bill $invNumber saved!'),
                                     action: SnackBarAction(
                                       label: 'WhatsApp Receipt',
                                       textColor: Colors.white,
@@ -997,19 +1001,19 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
           padding: const EdgeInsets.only(right: 6),
           child: ActionChip(
             label: Text('+₹$amount'),
-            backgroundColor: isDark ? const Color(0xFF1E293B) : AppColors.borderSubtle,
+            backgroundColor: isDark ? AppColors.darkSurface : AppColors.borderSubtle,
             labelStyle: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 12,
               color: isDark ? const Color(0xFFFF7043) : AppColors.primary,
             ),
             side: BorderSide(
-              color: isDark ? const Color(0xFF334155) : AppColors.border,
+              color: isDark ? AppColors.darkBorder : AppColors.border,
             ),
             onPressed: () {
               final current = double.tryParse(_cashController.text) ?? 0.0;
               setState(() {
-                _cashController.text = (current + amount).toStringAsFixed(0);
+                _cashController.text = (current + amount).toStringAsFixed(2);
               });
             },
           ),

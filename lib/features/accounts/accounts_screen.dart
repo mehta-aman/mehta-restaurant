@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme.dart';
+import '../../core/workspace_header.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import '../../services/export_service.dart';
@@ -30,12 +32,12 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(ledgerProvider);
     final customers = ref.watch(customersProvider);
     final settings = ref.watch(settingsProvider);
 
     final filteredCustomers = customers.where((c) {
-      return c.name.toLowerCase().contains(_search.toLowerCase()) ||
-          c.phone.contains(_search);
+      return c.name.toLowerCase().contains(_search.toLowerCase()) || c.phone.contains(_search);
     }).toList();
 
     // Default select first customer if none selected or if selected customer was deleted
@@ -65,401 +67,324 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isMobile = screenWidth < 750;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          isMobile && _mobileShowDetail && selectedCustomer != null
-              ? '${selectedCustomer.name}\'s Khata'
-              : 'Credit Ledger (Khata)',
-          style: const TextStyle(fontSize: 16),
-        ),
-        leading: isMobile && _mobileShowDetail
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back),
-                tooltip: 'Back to Accounts',
-                onPressed: () => setState(() => _mobileShowDetail = false),
-              )
-            : null,
-        actions: [
-          if (isMobile) ...[
-            IconButton(
-              icon: const Icon(Icons.person_add_alt_1, size: 20),
-              tooltip: 'New Customer',
-              onPressed: () => _showAddCustomerDialog(context),
-            ),
-            IconButton(
-              icon: const Icon(Icons.post_add, size: 22, color: Color(0xFFDC2626)),
-              tooltip: 'Add Bill',
-              onPressed: () => _showAddBillDialog(context, selectedCustomer),
-            ),
-          ] else ...[
-            FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                visualDensity: VisualDensity.compact,
-              ),
-              icon: const Icon(Icons.person_add_alt_1, size: 16),
-              label: const Text('New Customer', style: TextStyle(fontSize: 12)),
-              onPressed: () => _showAddCustomerDialog(context),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: isDark ? const Color(0xFFDC2626) : const Color(0xFFB91C1C),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                visualDensity: VisualDensity.compact,
-              ),
-              icon: const Icon(Icons.post_add, size: 16),
-              label: const Text('+ Add Bill', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              onPressed: () => _showAddBillDialog(context, selectedCustomer),
-            ),
-            const SizedBox(width: 8),
-          ],
-
-          IconButton(
-            icon: Icon(
-              isDark ? Icons.light_mode : Icons.dark_mode,
-            ),
-            tooltip: 'Switch Theme',
-            onPressed: () => ref.read(themeModeProvider.notifier).toggleTheme(),
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final isMobile = bounds.maxWidth < 750;
+        final detail = isMobile && _mobileShowDetail && selectedCustomer != null;
+        return Scaffold(
+          appBar: WorkspaceHeader(
+            detail ? selectedCustomer.name : 'Customers',
+            subtitle: detail
+                ? 'Khata · ${selectedCustomer.phone}'
+                : '${customers.length} customers  ·  ₹${totalOutstanding.toStringAsFixed(2)} pending',
+            leading: detail
+                ? IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    tooltip: 'Back to Accounts',
+                    onPressed: () => setState(() => _mobileShowDetail = false),
+                  )
+                : null,
+            actions: [
+              if (isMobile) ...[
+                IconButton(
+                  icon: const Icon(Icons.person_add_alt_1),
+                  tooltip: 'New Customer',
+                  onPressed: () => _showAddCustomerDialog(context),
+                ),
+                IconButton.filled(
+                  icon: const Icon(Icons.post_add),
+                  tooltip: 'Add Bill',
+                  onPressed: () => _showAddBillDialog(context, selectedCustomer),
+                ),
+              ] else ...[
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.person_add_alt_1, size: 18),
+                  label: const Text('New Customer', style: WorkspaceHeader.actionStyle),
+                  onPressed: () => _showAddCustomerDialog(context),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  icon: const Icon(Icons.post_add, size: 18),
+                  label: const Text('+ Add Bill', style: WorkspaceHeader.actionStyle),
+                  onPressed: () => _showAddBillDialog(context, selectedCustomer),
+                ),
+              ],
+            ],
           ),
-          if (!isMobile)
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(right: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          body: Builder(
+            builder: (context) {
+              final customersListWidget = Container(
+                width: isMobile ? double.infinity : 320,
+                margin: EdgeInsets.only(left: isMobile ? 12 : 24, right: isMobile ? 12 : 0, bottom: 16),
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF4C0519) : Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: isDark ? const Color(0xFF881337) : Colors.red.shade200),
+                  color: isDark ? AppColors.darkCard : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
                 ),
-                child: Text(
-                  'Pending: ₹${totalOutstanding.toStringAsFixed(0)}',
-                  style: TextStyle(
-                    color: isDark ? const Color(0xFFFDA4AF) : Colors.red.shade800,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isMobile = constraints.maxWidth < 750;
-
-          final customersListWidget = Container(
-            width: isMobile ? double.infinity : 360,
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              border: isMobile ? null : Border(right: BorderSide(color: Theme.of(context).dividerColor)),
-            ),
-            child: Column(
-              children: [
-                if (isMobile)
-                  Container(
-                    margin: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF4C0519) : Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: isDark ? const Color(0xFF881337) : Colors.red.shade200),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Total Pending Credit Across Store:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: isDark ? const Color(0xFFFDA4AF) : Colors.red.shade800,
-                            ),
-                            overflow: TextOverflow.ellipsis,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 8),
+                    // Search box
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (val) => setState(() => _search = val),
+                        decoration: InputDecoration(
+                          hintText: 'Search by name or phone',
+                          prefixIcon: const Icon(Icons.search, size: 20),
+                          suffixIcon: _search.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 16),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _search = '');
+                                  },
+                                )
+                              : null,
+                          isDense: true,
+                          filled: true,
+                          fillColor: isDark ? AppColors.darkSurface : AppColors.borderSubtle,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide.none,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '₹${totalOutstanding.toStringAsFixed(0)}',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? const Color(0xFFFDA4AF) : Colors.red.shade900,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                // Top Header Row with Add Customer button
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Accounts (${filteredCustomers.length})',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        icon: const Icon(Icons.person_add_alt_1, size: 15),
-                        label: const Text('Add Account', style: TextStyle(fontSize: 12)),
-                        onPressed: () => _showAddCustomerDialog(context),
-                      ),
-                    ],
-                  ),
-                ),
+                    const Divider(height: 1),
 
-                // Search box
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (val) => setState(() => _search = val),
-                    decoration: InputDecoration(
-                      hintText: 'Search customer by name or phone...',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      suffixIcon: _search.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 16),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _search = '');
-                              },
+                    // Customer Tiles
+                    Expanded(
+                      child: filteredCustomers.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.person_off_outlined,
+                                      size: 40,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      _search.isNotEmpty
+                                          ? 'No customers match "$_search"'
+                                          : 'No customers in credit ledger',
+                                      style: const TextStyle(fontWeight: FontWeight.bold),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    ElevatedButton.icon(
+                                      icon: const Icon(Icons.person_add_alt_1, size: 16),
+                                      label: const Text('Add First Customer'),
+                                      onPressed: () => _showAddCustomerDialog(context),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             )
-                          : null,
-                      isDense: true,
-                      filled: true,
-                      fillColor: isDark ? const Color(0xFF1E293B) : AppColors.borderSubtle,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                ),
-                const Divider(height: 1),
+                          : ListView.separated(
+                              itemCount: filteredCustomers.length,
+                              separatorBuilder: (_, _) => const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final customer = filteredCustomers[index];
+                                final balance = ref
+                                    .read(ledgerProvider.notifier)
+                                    .getCustomerBalance(customer.id);
+                                final isSelected = customer.id == _selectedCustomerId;
 
-                // Customer Tiles
-                Expanded(
-                  child: filteredCustomers.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
+                                return Material(
+                                  color: Colors.transparent,
+                                  child: ListTile(
+                                    selected: isSelected,
+                                    selectedTileColor: isDark
+                                        ? AppColors.primary.withValues(alpha: 0.18)
+                                        : AppColors.primaryLight.withValues(alpha: 0.6),
+                                    leading: CircleAvatar(
+                                      backgroundColor: isDark ? AppColors.darkBorder : AppColors.primaryLight,
+                                      child: Text(
+                                        customer.name.isNotEmpty ? customer.name[0].toUpperCase() : 'C',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark ? const Color(0xFFFF7043) : AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                    title: Text(
+                                      customer.name,
+                                      style: TextStyle(
+                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      customer.phone,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                      ),
+                                    ),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          crossAxisAlignment: CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              '₹${balance.toStringAsFixed(2)}',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 14,
+                                                color: balance > 0
+                                                    ? (isDark ? const Color(0xFFF87171) : Colors.red.shade700)
+                                                    : (isDark
+                                                          ? const Color(0xFF34D399)
+                                                          : AppColors.statusAvailable),
+                                              ),
+                                            ),
+                                            Container(
+                                              margin: const EdgeInsets.only(top: 2),
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: balance > 0
+                                                    ? (isDark ? const Color(0xFF4C0519) : Colors.red.shade50)
+                                                    : (isDark
+                                                          ? const Color(0xFF064E3B)
+                                                          : Colors.green.shade50),
+                                                borderRadius: BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                balance > 0 ? 'Pending' : 'Settled',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: balance > 0
+                                                      ? (isDark
+                                                            ? const Color(0xFFF87171)
+                                                            : Colors.red.shade700)
+                                                      : (isDark
+                                                            ? const Color(0xFF34D399)
+                                                            : AppColors.statusAvailable),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(width: 4),
+                                        PopupMenuButton<String>(
+                                          icon: const Icon(Icons.more_vert, size: 18),
+                                          tooltip: 'Customer Options',
+                                          onSelected: (val) {
+                                            if (val == 'edit') {
+                                              _showEditCustomerDialog(context, customer);
+                                            } else if (val == 'delete') {
+                                              _showDeleteCustomerDialog(context, customer);
+                                            }
+                                          },
+                                          itemBuilder: (_) => [
+                                            const PopupMenuItem(
+                                              value: 'edit',
+                                              child: Row(
+                                                children: [
+                                                  Icon(Icons.edit_outlined, size: 16),
+                                                  SizedBox(width: 8),
+                                                  Text('Edit Profile'),
+                                                ],
+                                              ),
+                                            ),
+                                            const PopupMenuItem(
+                                              value: 'delete',
+                                              child: Row(
+                                                children: [
+                                                  Icon(Icons.delete_outline, size: 16, color: Colors.red),
+                                                  SizedBox(width: 8),
+                                                  Text('Delete Account', style: TextStyle(color: Colors.red)),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    onTap: () {
+                                      setState(() {
+                                        _selectedCustomerId = customer.id;
+                                        _selectedEntryIds.clear();
+                                        _mobileShowDetail = true;
+                                      });
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              );
+
+              if (isMobile) {
+                if (_mobileShowDetail && selectedCustomer != null) {
+                  return _buildCustomerLedgerView(
+                    context,
+                    ref,
+                    selectedCustomer,
+                    selectedEntries,
+                    settings,
+                    isMobile: true,
+                  );
+                }
+                return customersListWidget;
+              }
+
+              return Row(
+                children: [
+                  customersListWidget,
+                  // Right Panel: Selected Customer Ledger Transactions & Simultaneous Batch Management
+                  Expanded(
+                    child: selectedCustomer == null
+                        ? Center(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.person_off_outlined, size: 40, color: AppColors.textSecondary),
-                                const SizedBox(height: 12),
-                                Text(
-                                  _search.isNotEmpty ? 'No customers match "$_search"' : 'No customers in credit ledger',
-                                  style: const TextStyle(fontWeight: FontWeight.bold),
-                                  textAlign: TextAlign.center,
+                                const Icon(
+                                  Icons.account_balance_wallet_outlined,
+                                  size: 54,
+                                  color: AppColors.textSecondary,
                                 ),
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'Select or create a customer to view and manage their credit ledger',
+                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 12),
                                 ElevatedButton.icon(
-                                  icon: const Icon(Icons.person_add_alt_1, size: 16),
-                                  label: const Text('Add First Customer'),
+                                  icon: const Icon(Icons.person_add_alt_1),
+                                  label: const Text('Add New Customer Account'),
                                   onPressed: () => _showAddCustomerDialog(context),
                                 ),
                               ],
                             ),
+                          )
+                        : _buildCustomerLedgerView(
+                            context,
+                            ref,
+                            selectedCustomer,
+                            selectedEntries,
+                            settings,
+                            isMobile: false,
                           ),
-                        )
-                      : ListView.separated(
-                          itemCount: filteredCustomers.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final customer = filteredCustomers[index];
-                            final balance = ref.read(ledgerProvider.notifier).getCustomerBalance(customer.id);
-                            final isSelected = customer.id == _selectedCustomerId;
-
-                            return Material(
-                              color: Colors.transparent,
-                              child: ListTile(
-                                selected: isSelected,
-                                selectedTileColor: isDark
-                                    ? AppColors.primary.withValues(alpha: 0.18)
-                                    : AppColors.primaryLight.withValues(alpha: 0.6),
-                                leading: CircleAvatar(
-                                  backgroundColor: isDark ? const Color(0xFF334155) : AppColors.primaryLight,
-                                  child: Text(
-                                    customer.name.isNotEmpty ? customer.name[0].toUpperCase() : 'C',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? const Color(0xFFFF7043) : AppColors.primary,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  customer.name,
-                                  style: TextStyle(
-                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  customer.phone,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                                  ),
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          '₹${balance.toStringAsFixed(0)}',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 14,
-                                            color: balance > 0
-                                                ? (isDark ? const Color(0xFFF87171) : Colors.red.shade700)
-                                                : (isDark ? const Color(0xFF34D399) : AppColors.statusAvailable),
-                                          ),
-                                        ),
-                                        Container(
-                                          margin: const EdgeInsets.only(top: 2),
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: balance > 0
-                                                ? (isDark ? const Color(0xFF4C0519) : Colors.red.shade50)
-                                                : (isDark ? const Color(0xFF064E3B) : Colors.green.shade50),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            balance > 0 ? 'Pending' : 'Settled',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w600,
-                                              color: balance > 0
-                                                  ? (isDark ? const Color(0xFFF87171) : Colors.red.shade700)
-                                                  : (isDark ? const Color(0xFF34D399) : AppColors.statusAvailable),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(width: 4),
-                                    PopupMenuButton<String>(
-                                      icon: const Icon(Icons.more_vert, size: 18),
-                                      tooltip: 'Customer Options',
-                                      onSelected: (val) {
-                                        if (val == 'edit') {
-                                          _showEditCustomerDialog(context, customer);
-                                        } else if (val == 'delete') {
-                                          _showDeleteCustomerDialog(context, customer);
-                                        }
-                                      },
-                                      itemBuilder: (_) => [
-                                        const PopupMenuItem(
-                                          value: 'edit',
-                                          child: Row(
-                                            children: [
-                                              Icon(Icons.edit_outlined, size: 16),
-                                              SizedBox(width: 8),
-                                              Text('Edit Profile'),
-                                            ],
-                                          ),
-                                        ),
-                                        const PopupMenuItem(
-                                          value: 'delete',
-                                          child: Row(
-                                            children: [
-                                              Icon(Icons.delete_outline, size: 16, color: Colors.red),
-                                              SizedBox(width: 8),
-                                              Text('Delete Account', style: TextStyle(color: Colors.red)),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                                onTap: () {
-                                  setState(() {
-                                    _selectedCustomerId = customer.id;
-                                    _selectedEntryIds.clear();
-                                    _mobileShowDetail = true;
-                                  });
-                                },
-                              ),
-                            );
-                          },
-                        ),
-                ),
-              ],
-            ),
-          );
-
-          if (isMobile) {
-            if (_mobileShowDetail && selectedCustomer != null) {
-              return _buildCustomerLedgerView(
-                context,
-                ref,
-                selectedCustomer,
-                selectedEntries,
-                settings,
-                isMobile: true,
+                  ),
+                ],
               );
-            }
-            return customersListWidget;
-          }
-
-          return Row(
-            children: [
-              customersListWidget,
-              // Right Panel: Selected Customer Ledger Transactions & Simultaneous Batch Management
-              Expanded(
-                child: selectedCustomer == null
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.account_balance_wallet_outlined, size: 54, color: AppColors.textSecondary),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Select or create a customer to view and manage their credit ledger',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
-                            const SizedBox(height: 12),
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.person_add_alt_1),
-                              label: const Text('Add New Customer Account'),
-                              onPressed: () => _showAddCustomerDialog(context),
-                            ),
-                          ],
-                        ),
-                      )
-                    : _buildCustomerLedgerView(
-                        context,
-                        ref,
-                        selectedCustomer,
-                        selectedEntries,
-                        settings,
-                        isMobile: false,
-                      ),
-              ),
-            ],
-          );
-        },
-      ),
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -483,44 +408,23 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
 
     final billsCount = selectedEntries.where((e) => e.type == LedgerType.debit).length;
     final paymentsCount = selectedEntries.where((e) => e.type == LedgerType.credit).length;
-    final totalBilled = selectedEntries.where((e) => e.type == LedgerType.debit).fold(0.0, (sum, e) => sum + e.amount);
-    final totalPaid = selectedEntries.where((e) => e.type == LedgerType.credit).fold(0.0, (sum, e) => sum + e.amount);
+    final totalBilled = selectedEntries
+        .where((e) => e.type == LedgerType.debit)
+        .fold(0.0, (sum, e) => sum + e.amount);
+    final totalPaid = selectedEntries
+        .where((e) => e.type == LedgerType.credit)
+        .fold(0.0, (sum, e) => sum + e.amount);
 
     // Selected entries objects
     final activeSelectedEntries = filteredEntries.where((e) => _selectedEntryIds.contains(e.id)).toList();
-    final selectedTotalAmount = activeSelectedEntries.fold(0.0, (sum, e) => sum + e.amount);
+    final selectedBills = activeSelectedEntries.where((e) => e.type == LedgerType.debit).toList();
+    final selectedTotalAmount = selectedBills.fold(0.0, (sum, e) => sum + e.amount);
 
     return Padding(
-      padding: EdgeInsets.all(isMobile ? 12 : 20),
+      padding: EdgeInsets.fromLTRB(isMobile ? 12 : 16, 0, isMobile ? 12 : 24, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (isMobile)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: InkWell(
-                onTap: () => setState(() => _mobileShowDetail = false),
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(Icons.arrow_back_ios, size: 14, color: AppColors.primary),
-                      SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          'All Customer Accounts',
-                          style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 13),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
           // Customer Profile Header Card
           Card(
             child: LayoutBuilder(
@@ -530,76 +434,223 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                   padding: EdgeInsets.all(isNarrow ? 12 : 16),
                   child: isNarrow
                       ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: isDark ? AppColors.darkBorder : AppColors.primaryLight,
+                                  child: Text(
+                                    customer.name.isNotEmpty ? customer.name[0].toUpperCase() : 'C',
+                                    style: TextStyle(
+                                      color: isDark ? const Color(0xFFFF7043) : AppColors.primary,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 18,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        customer.name,
+                                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                      ),
+                                      Text(
+                                        customer.phone,
+                                        style: TextStyle(
+                                          color: isDark
+                                              ? AppColors.darkTextSecondary
+                                              : AppColors.textSecondary,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.edit_outlined, size: 18),
+                                  tooltip: 'Edit Customer Details',
+                                  onPressed: () => _showEditCustomerDialog(context, customer),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                  tooltip: 'Delete Customer Account',
+                                  onPressed: () => _showDeleteCustomerDialog(context, customer),
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 16),
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  'Billed: ₹${totalBilled.toStringAsFixed(2)} • Paid: ₹${totalPaid.toStringAsFixed(2)}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Text(
+                                      'Pending: ',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                    ),
+                                    Text(
+                                      '₹${balance.toStringAsFixed(2)}',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: balance > 0
+                                            ? (isDark ? const Color(0xFFF87171) : Colors.red.shade700)
+                                            : (isDark ? const Color(0xFF34D399) : AppColors.statusAvailable),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ],
+                        )
+                      : Row(
                           children: [
                             CircleAvatar(
-                              radius: 22,
-                              backgroundColor: isDark ? const Color(0xFF334155) : AppColors.primaryLight,
+                              radius: 28,
+                              backgroundColor: isDark ? AppColors.darkBorder : AppColors.primaryLight,
                               child: Text(
                                 customer.name.isNotEmpty ? customer.name[0].toUpperCase() : 'C',
                                 style: TextStyle(
                                   color: isDark ? const Color(0xFFFF7043) : AppColors.primary,
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 18,
+                                  fontSize: 22,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: 16),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    customer.name,
-                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                customer.name,
+                                                style: const TextStyle(
+                                                  fontSize: 18,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            if (customer.notes != null && customer.notes!.isNotEmpty) ...[
+                                              const SizedBox(width: 8),
+                                              Flexible(
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: AppColors.primary.withValues(alpha: 0.12),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                  ),
+                                                  child: Text(
+                                                    customer.notes!,
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: AppColors.primary,
+                                                    ),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.edit_outlined, size: 20),
+                                        tooltip: 'Edit Customer Details',
+                                        onPressed: () => _showEditCustomerDialog(context, customer),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline, size: 20, color: Colors.red),
+                                        tooltip: 'Delete Customer Account',
+                                        onPressed: () => _showDeleteCustomerDialog(context, customer),
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    customer.phone,
-                                    style: TextStyle(
-                                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                                      fontSize: 12,
-                                    ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 12,
+                                    runSpacing: 4,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.phone_outlined,
+                                            size: 14,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            customer.phone,
+                                            style: TextStyle(
+                                              color: isDark
+                                                  ? AppColors.darkTextSecondary
+                                                  : AppColors.textSecondary,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        'Total Billed: ₹${totalBilled.toStringAsFixed(2)}  •  Paid: ₹${totalPaid.toStringAsFixed(2)}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: isDark
+                                              ? AppColors.darkTextSecondary
+                                              : AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              tooltip: 'Edit Customer Details',
-                              onPressed: () => _showEditCustomerDialog(context, customer),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                              tooltip: 'Delete Customer Account',
-                              onPressed: () => _showDeleteCustomerDialog(context, customer),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 16),
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              'Billed: ₹${totalBilled.toStringAsFixed(0)} • Paid: ₹${totalPaid.toStringAsFixed(0)}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                              ),
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                            const SizedBox(width: 16),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                const Text('Pending: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                Text(
+                                  'Outstanding Balance',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
                                 Text(
                                   '₹${balance.toStringAsFixed(2)}',
                                   style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
                                     color: balance > 0
                                         ? (isDark ? const Color(0xFFF87171) : Colors.red.shade700)
                                         : (isDark ? const Color(0xFF34D399) : AppColors.statusAvailable),
@@ -609,157 +660,6 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                             ),
                           ],
                         ),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 28,
-                          backgroundColor: isDark ? const Color(0xFF334155) : AppColors.primaryLight,
-                          child: Text(
-                            customer.name.isNotEmpty ? customer.name[0].toUpperCase() : 'C',
-                            style: TextStyle(
-                              color: isDark ? const Color(0xFFFF7043) : AppColors.primary,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 22,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            customer.name,
-                                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        if (customer.notes != null && customer.notes!.isNotEmpty) ...[
-                                          const SizedBox(width: 8),
-                                          Flexible(
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: AppColors.primary.withValues(alpha: 0.12),
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: Text(
-                                                customer.notes!,
-                                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.edit_outlined, size: 20),
-                                    tooltip: 'Edit Customer Details',
-                                    onPressed: () => _showEditCustomerDialog(context, customer),
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline, size: 20, color: Colors.red),
-                                    tooltip: 'Delete Customer Account',
-                                    onPressed: () => _showDeleteCustomerDialog(context, customer),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 12,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.phone_outlined, size: 14, color: AppColors.textSecondary),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        customer.phone,
-                                        style: TextStyle(
-                                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    'Total Billed: ₹${totalBilled.toStringAsFixed(0)}  •  Paid: ₹${totalPaid.toStringAsFixed(0)}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              'Outstanding Balance',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '₹${balance.toStringAsFixed(2)}',
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                color: balance > 0
-                                    ? (isDark ? const Color(0xFFF87171) : Colors.red.shade700)
-                                    : (isDark ? const Color(0xFF34D399) : AppColors.statusAvailable),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF25D366),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                visualDensity: VisualDensity.compact,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              ),
-                              icon: const Icon(Icons.chat, size: 13),
-                              label: const Text('Send Reminder', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                              onPressed: () async {
-                                final currentBal = ref.read(ledgerProvider.notifier).getCustomerBalance(customer.id);
-                                if (currentBal <= 0) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Customer balance is already fully settled!')),
-                                  );
-                                  return;
-                                }
-                                await WhatsAppService.sendPendingBalanceReminder(
-                                  phone: customer.phone,
-                                  customerName: customer.name,
-                                  pendingBalance: currentBal,
-                                  restaurantName: settings.restaurantName,
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
                 );
               },
             ),
@@ -771,43 +671,39 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                // 1. ADD PENDING BILL (Primary Red Action)
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: isDark ? const Color(0xFFDC2626) : const Color(0xFFB91C1C),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                if (isMobile) ...[
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.navActiveBg,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    ),
+                    icon: const Icon(Icons.post_add, size: 18),
+                    label: const Text(
+                      'Add Pending Bill / Debit',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    onPressed: () {
+                      _showAddBillDialog(context, customer);
+                    },
                   ),
-                  icon: const Icon(Icons.post_add, size: 18),
-                  label: const Text('Add Pending Bill / Debit', style: TextStyle(fontWeight: FontWeight.bold)),
-                  onPressed: () {
-                    _showAddBillDialog(context, customer);
-                  },
-                ),
-                const SizedBox(width: 8),
-
-                // 2. RECORD PAYMENT / SETTLEMENT
+                  const SizedBox(width: 8),
+                ],
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   ),
                   icon: const Icon(Icons.payments_outlined, size: 18),
-                  label: const Text('Record Payment / Settlement'),
+                  label: const Text('Record Payment / Settlement', style: WorkspaceHeader.actionStyle),
                   onPressed: () {
                     _showPaymentCollectionDialog(context, customer);
                   },
                 ),
                 const SizedBox(width: 8),
 
-                // 3. WHATSAPP REMINDER
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF25D366), // WhatsApp Green
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  ),
-                  icon: const Icon(Icons.chat, size: 18),
-                  label: const Text('WhatsApp Balance Reminder'),
+                TextButton.icon(
+                  icon: const Icon(Icons.chat_outlined, size: 18),
+                  label: const Text('WhatsApp reminder'),
                   onPressed: () async {
                     final currentBal = ref.read(ledgerProvider.notifier).getCustomerBalance(customer.id);
                     if (currentBal <= 0) {
@@ -842,9 +738,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                         title: Text('Ledger Statement for ${customer.name}'),
                         content: Container(
                           constraints: const BoxConstraints(maxWidth: 500),
-                          child: SingleChildScrollView(
-                            child: SelectableText(csvData),
-                          ),
+                          child: SingleChildScrollView(child: SelectableText(csvData)),
                         ),
                         actions: [
                           TextButton(
@@ -872,7 +766,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF1E293B) : Colors.indigo.shade50,
+                      color: isDark ? AppColors.darkSurface : Colors.indigo.shade50,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: isDark ? AppColors.darkBorder : Colors.indigo.shade200),
                     ),
@@ -881,7 +775,11 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.check_circle, size: 18, color: isDark ? Colors.indigo.shade300 : Colors.indigo),
+                            Icon(
+                              Icons.check_circle,
+                              size: 18,
+                              color: isDark ? Colors.indigo.shade300 : Colors.indigo,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -913,8 +811,13 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                                 visualDensity: VisualDensity.compact,
                               ),
                               icon: const Icon(Icons.done_all, size: 15),
-                              label: const Text('Settle Selected', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                              onPressed: () => _showBatchSettleDialog(context, customer, activeSelectedEntries),
+                              label: const Text(
+                                'Settle Selected',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
+                              onPressed: selectedBills.isEmpty || balance <= 0
+                                  ? null
+                                  : () => _showBatchSettleDialog(context, customer, selectedBills),
                             ),
                             FilledButton.icon(
                               style: FilledButton.styleFrom(
@@ -924,7 +827,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                                 visualDensity: VisualDensity.compact,
                               ),
                               icon: const Icon(Icons.delete_sweep, size: 15),
-                              label: Text('Delete (${_selectedEntryIds.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                              label: Text(
+                                'Delete (${_selectedEntryIds.length})',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
                               onPressed: () => _showBatchDeleteDialog(context, activeSelectedEntries),
                             ),
                           ],
@@ -938,13 +844,17 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B) : Colors.indigo.shade50,
+                    color: isDark ? AppColors.darkSurface : Colors.indigo.shade50,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: isDark ? AppColors.darkBorder : Colors.indigo.shade200),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.check_circle, size: 20, color: isDark ? Colors.indigo.shade300 : Colors.indigo),
+                      Icon(
+                        Icons.check_circle,
+                        size: 20,
+                        color: isDark ? Colors.indigo.shade300 : Colors.indigo,
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         '${_selectedEntryIds.length} bills/entries selected',
@@ -952,7 +862,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                       ),
                       const SizedBox(width: 12),
                       Text(
-                        'Total: ₹${selectedTotalAmount.toStringAsFixed(2)}',
+                        'Bills: ₹${selectedTotalAmount.toStringAsFixed(2)}',
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 13,
@@ -969,7 +879,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                         ),
                         icon: const Icon(Icons.done_all, size: 16),
                         label: const Text('Settle Selected', style: TextStyle(fontWeight: FontWeight.bold)),
-                        onPressed: () => _showBatchSettleDialog(context, customer, activeSelectedEntries),
+                        onPressed: selectedBills.isEmpty || balance <= 0
+                            ? null
+                            : () => _showBatchSettleDialog(context, customer, selectedBills),
                       ),
                       const SizedBox(width: 8),
                       FilledButton.icon(
@@ -980,7 +892,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           visualDensity: VisualDensity.compact,
                         ),
                         icon: const Icon(Icons.delete_sweep, size: 16),
-                        label: Text('Delete (${_selectedEntryIds.length}) Simultaneously', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        label: Text(
+                          'Delete (${_selectedEntryIds.length}) Simultaneously',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
                         onPressed: () => _showBatchDeleteDialog(context, activeSelectedEntries),
                       ),
                       const SizedBox(width: 8),
@@ -1007,7 +922,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 children: [
                   Checkbox(
                     value: filteredEntries.isNotEmpty && _selectedEntryIds.length == filteredEntries.length,
-                    tristate: _selectedEntryIds.isNotEmpty && _selectedEntryIds.length < filteredEntries.length,
+                    tristate:
+                        _selectedEntryIds.isNotEmpty && _selectedEntryIds.length < filteredEntries.length,
                     onChanged: (val) {
                       setState(() {
                         if (val == true) {
@@ -1032,12 +948,18 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 runSpacing: 4,
                 children: [
                   ChoiceChip(
-                    label: Text('All (${selectedEntries.length})', style: const TextStyle(fontSize: 12)),
+                    label: Text(
+                      'All (${selectedEntries.length})',
+                      style: const TextStyle(fontSize: 12),
+                    ),
                     selected: _txFilter == 'ALL',
                     onSelected: (val) => setState(() => _txFilter = 'ALL'),
                   ),
                   ChoiceChip(
-                    label: Text('Bills ($billsCount)', style: const TextStyle(fontSize: 12)),
+                    label: Text(
+                      'Bills ($billsCount)',
+                      style: const TextStyle(fontSize: 12),
+                    ),
                     selected: _txFilter == 'BILLS',
                     onSelected: (val) => setState(() => _txFilter = 'BILLS'),
                   ),
@@ -1062,7 +984,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            _txFilter == 'BILLS' ? Icons.receipt_long_outlined : Icons.account_balance_wallet_outlined,
+                            _txFilter == 'BILLS'
+                                ? Icons.receipt_long_outlined
+                                : Icons.account_balance_wallet_outlined,
                             size: 40,
                             color: AppColors.textSecondary,
                           ),
@@ -1070,13 +994,15 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           Text(
                             _txFilter == 'BILLS'
                                 ? 'No pending bills recorded for ${customer.name}.'
-                                : (_txFilter == 'PAYMENTS' ? 'No payment settlements recorded yet.' : 'No transactions recorded for this customer.'),
+                                : (_txFilter == 'PAYMENTS'
+                                      ? 'No payment settlements recorded yet.'
+                                      : 'No transactions recorded for this customer.'),
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(height: 8),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
-                              backgroundColor: isDark ? const Color(0xFFDC2626) : const Color(0xFFB91C1C),
+                              backgroundColor: AppColors.navActiveBg,
                               foregroundColor: Colors.white,
                             ),
                             icon: const Icon(Icons.post_add, size: 16),
@@ -1099,9 +1025,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
 
                         return Material(
                           color: isChecked
-                              ? (isDark
-                                  ? Colors.indigo.withValues(alpha: 0.22)
-                                  : Colors.indigo.shade50)
+                              ? (isDark ? Colors.indigo.withValues(alpha: 0.22) : Colors.indigo.shade50)
                               : Colors.transparent,
                           child: ListTile(
                             contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1183,7 +1107,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                                           fontWeight: FontWeight.bold,
                                           color: isDebit
                                               ? (isDark ? const Color(0xFFF87171) : Colors.red.shade800)
-                                              : (isDark ? const Color(0xFF34D399) : AppColors.statusAvailable),
+                                              : (isDark
+                                                    ? const Color(0xFF34D399)
+                                                    : AppColors.statusAvailable),
                                         ),
                                       ),
                                     ),
@@ -1264,9 +1190,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     child: const Icon(Icons.person_add_alt_1, color: AppColors.primary, size: 22),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text('Add New Customer (Khata)', overflow: TextOverflow.ellipsis),
-                  ),
+                  const Expanded(child: Text('Add New Customer (Khata)', overflow: TextOverflow.ellipsis)),
                 ],
               ),
               content: ConstrainedBox(
@@ -1341,7 +1265,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF1E293B) : Colors.amber.shade50,
+                            color: isDark ? AppColors.darkSurface : Colors.amber.shade50,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: isDark ? AppColors.darkBorder : Colors.amber.shade200),
                           ),
@@ -1378,10 +1302,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 ),
               ),
               actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('Cancel'),
-                ),
+                TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
                 ElevatedButton.icon(
                   icon: const Icon(Icons.check, size: 18),
                   label: const Text('Create Customer Account'),
@@ -1390,19 +1311,19 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     final phone = phoneController.text.trim();
 
                     if (name.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter a customer name!')),
-                      );
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('Please enter a customer name!')));
                       return;
                     }
                     if (phone.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter a phone number!')),
-                      );
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('Please enter a phone number!')));
                       return;
                     }
 
-                    final newCust = ref.read(customersProvider.notifier).addCustomer(
+                    final newCust = ref
+                        .read(customersProvider.notifier)
+                        .addCustomer(
                           name: name,
                           phone: phone,
                           notes: notesController.text.trim().isNotEmpty ? notesController.text.trim() : null,
@@ -1411,8 +1332,12 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     if (hasOpeningBalance) {
                       final openingAmt = double.tryParse(openingBalController.text.trim()) ?? 0.0;
                       if (openingAmt > 0) {
-                        final billRef = billRefController.text.trim().isNotEmpty ? billRefController.text.trim() : 'OPENING-BAL';
-                        ref.read(ledgerProvider.notifier).addPendingBill(
+                        final billRef = billRefController.text.trim().isNotEmpty
+                            ? billRefController.text.trim()
+                            : 'OPENING-BAL';
+                        ref
+                            .read(ledgerProvider.notifier)
+                            .addPendingBill(
                               customerId: newCust.id,
                               amount: openingAmt,
                               referenceNumber: billRef,
@@ -1468,9 +1393,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 child: const Icon(Icons.edit, color: AppColors.primary, size: 20),
               ),
               const SizedBox(width: 12),
-              const Expanded(
-                child: Text('Edit Customer Profile', overflow: TextOverflow.ellipsis),
-              ),
+              const Expanded(child: Text('Edit Customer Profile', overflow: TextOverflow.ellipsis)),
             ],
           ),
           content: ConstrainedBox(
@@ -1513,17 +1436,16 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Cancel'),
-            ),
+            TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
             ElevatedButton(
               onPressed: () {
                 final name = nameController.text.trim();
                 final phone = phoneController.text.trim();
                 if (name.isEmpty || phone.isEmpty) return;
 
-                ref.read(customersProvider.notifier).updateCustomer(
+                ref
+                    .read(customersProvider.notifier)
+                    .updateCustomer(
                       id: customer.id,
                       name: name,
                       phone: phone,
@@ -1533,7 +1455,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 Navigator.of(dialogCtx).pop();
                 setState(() {});
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('✅ Customer profile updated!'), backgroundColor: AppColors.statusAvailable),
+                  const SnackBar(
+                    content: Text('✅ Customer profile updated!'),
+                    backgroundColor: AppColors.statusAvailable,
+                  ),
                 );
               },
               child: const Text('Save Changes'),
@@ -1554,19 +1479,14 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
           children: const [
             Icon(Icons.warning_amber_rounded, color: Colors.red),
             SizedBox(width: 8),
-            Expanded(
-              child: Text('Delete Customer Account?', overflow: TextOverflow.ellipsis),
-            ),
+            Expanded(child: Text('Delete Customer Account?', overflow: TextOverflow.ellipsis)),
           ],
         ),
         content: Text(
           'Are you sure you want to delete ${customer.name} (${customer.phone})?\n\nThis will also remove all their transaction history and ledger records. This action cannot be undone.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () {
@@ -1577,9 +1497,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 _selectedCustomerId = null;
                 _selectedEntryIds.clear();
               });
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('🗑️ Customer account for ${customer.name} deleted.')),
-              );
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text('🗑️ Customer account for ${customer.name} deleted.')));
             },
             child: const Text('Delete Account'),
           ),
@@ -1600,10 +1520,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
             'To add a bill to the credit ledger, you must have at least one registered customer account.',
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Cancel'),
-            ),
+            TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
             ElevatedButton.icon(
               icon: const Icon(Icons.person_add_alt_1),
               label: const Text('Create Customer Account'),
@@ -1618,7 +1535,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
       return;
     }
 
-    Customer targetCustomer = initialCustomer ??
+    Customer targetCustomer =
+        initialCustomer ??
         (customers.where((c) => c.id == _selectedCustomerId).firstOrNull ?? customers.first);
 
     final amountController = TextEditingController();
@@ -1702,7 +1620,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1E293B) : AppColors.borderSubtle,
+                          color: isDark ? AppColors.darkSurface : AppColors.borderSubtle,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
                         ),
@@ -1713,7 +1631,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           runSpacing: 4,
                           children: [
                             Text(
-                              'Current Dues: ₹${ref.read(ledgerProvider.notifier).getCustomerBalance(targetCustomer.id).toStringAsFixed(0)}',
+                              'Current Dues: ₹${ref.read(ledgerProvider.notifier).getCustomerBalance(targetCustomer.id).toStringAsFixed(2)}',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -1728,7 +1646,11 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                               ),
                               child: const Text(
                                 '+ Increases dues',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.red),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.red,
+                                ),
                               ),
                             ),
                           ],
@@ -1788,7 +1710,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                       const SizedBox(height: 14),
 
                       // Bill Category chips
-                      const Text('Bill Category / Particulars', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      const Text(
+                        'Bill Category / Particulars',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
@@ -1802,7 +1727,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                               if (val) {
                                 setModalState(() {
                                   category = cat;
-                                  if (descController.text.isEmpty || categories.contains(descController.text)) {
+                                  if (descController.text.isEmpty ||
+                                      categories.contains(descController.text)) {
                                     descController.text = cat;
                                   }
                                 });
@@ -1830,10 +1756,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 ),
               ),
               actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('Cancel'),
-                ),
+                TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.red.shade700,
@@ -1858,7 +1781,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                         ? descController.text.trim()
                         : category;
 
-                    ref.read(ledgerProvider.notifier).addPendingBill(
+                    ref
+                        .read(ledgerProvider.notifier)
+                        .addPendingBill(
                           customerId: targetCustomer.id,
                           amount: amt,
                           referenceNumber: billRef,
@@ -1878,7 +1803,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
 
                     messenger.showSnackBar(
                       SnackBar(
-                        content: Text('✅ Pending bill of ₹${amt.toStringAsFixed(2)} added for ${targetCustomer.name}!'),
+                        content: Text(
+                          '✅ Pending bill of ₹${amt.toStringAsFixed(2)} added for ${targetCustomer.name}!',
+                        ),
                         backgroundColor: AppColors.statusAvailable,
                       ),
                     );
@@ -1920,7 +1847,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text('Edit ${isDebit ? "Pending Bill" : "Payment"} Entry', overflow: TextOverflow.ellipsis),
+                    child: Text(
+                      'Edit ${isDebit ? "Pending Bill" : "Payment"} Entry',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
               ),
@@ -1989,16 +1919,15 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 ),
               ),
               actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('Cancel'),
-                ),
+                TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
                 ElevatedButton(
                   onPressed: () {
                     final amt = double.tryParse(amountController.text.trim()) ?? 0.0;
                     if (amt <= 0) return;
 
-                    ref.read(ledgerProvider.notifier).updateEntry(
+                    ref
+                        .read(ledgerProvider.notifier)
+                        .updateEntry(
                           entryId: entry.id,
                           amount: amt,
                           referenceNumber: refController.text.trim(),
@@ -2009,7 +1938,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     Navigator.of(dialogCtx).pop();
                     setState(() {});
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('✅ Transaction entry updated!'), backgroundColor: AppColors.statusAvailable),
+                      const SnackBar(
+                        content: Text('✅ Transaction entry updated!'),
+                        backgroundColor: AppColors.statusAvailable,
+                      ),
                     );
                   },
                   child: const Text('Save Changes'),
@@ -2032,19 +1964,14 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
           children: const [
             Icon(Icons.delete_outline, color: Colors.red),
             SizedBox(width: 8),
-            Expanded(
-              child: Text('Delete Bill Entry?', overflow: TextOverflow.ellipsis),
-            ),
+            Expanded(child: Text('Delete Bill Entry?', overflow: TextOverflow.ellipsis)),
           ],
         ),
         content: Text(
           'Are you sure you want to delete ${entry.referenceType} (${entry.referenceNumber}) for ₹${entry.amount.toStringAsFixed(2)}?\n\nCustomer balance will be recalculated immediately.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () {
@@ -2052,9 +1979,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               _selectedEntryIds.remove(entry.id);
               Navigator.of(dialogCtx).pop();
               setState(() {});
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('🗑️ Entry deleted and balance recalculated.')),
-              );
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('🗑️ Entry deleted and balance recalculated.')));
             },
             child: const Text('Delete Entry'),
           ),
@@ -2074,19 +2000,14 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
           children: const [
             Icon(Icons.delete_sweep, color: Colors.red),
             SizedBox(width: 8),
-            Expanded(
-              child: Text('Delete Selected Bills Simultaneously?', overflow: TextOverflow.ellipsis),
-            ),
+            Expanded(child: Text('Delete Selected Bills Simultaneously?', overflow: TextOverflow.ellipsis)),
           ],
         ),
         content: Text(
           'You are about to delete ${entriesToDelete.length} selected bills/entries totaling ₹${total.toStringAsFixed(2)}.\n\nAll selected entries will be permanently removed and the customer pending balance will be updated simultaneously.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () {
@@ -2112,15 +2033,25 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
   // --- DIALOG 8: BATCH SETTLE SELECTED BILLS ---
   void _showBatchSettleDialog(BuildContext context, Customer customer, List<LedgerEntry> selectedBills) {
     final totalToSettle = selectedBills.fold(0.0, (sum, e) => sum + e.amount);
-    final amountController = TextEditingController(text: totalToSettle.toStringAsFixed(2));
-    final refController = TextEditingController(text: 'SETTLE-${selectedBills.length}-BILLS');
+    final due = ref.read(ledgerProvider.notifier).getCustomerBalance(customer.id);
+    final limit = totalToSettle.clamp(0.0, due < 0 ? 0.0 : due).toStringAsFixed(2);
+    final amountController = TextEditingController(text: limit);
+    final refController = TextEditingController();
     String method = 'UPI';
 
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            if (saving) {
+              return const PopScope(
+                canPop: false,
+                child: AlertDialog(title: Text('Confirming payment…'), content: LinearProgressIndicator()),
+              );
+            }
             return AlertDialog(
               insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
               title: Row(
@@ -2135,7 +2066,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text('Settle ${selectedBills.length} Selected Bills', overflow: TextOverflow.ellipsis),
+                    child: Text(
+                      'Settle ${selectedBills.length} Selected Bills',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
               ),
@@ -2159,10 +2093,17 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           spacing: 8,
                           runSpacing: 4,
                           children: [
-                            Text('Sum of ${selectedBills.length} Selected Bills:', style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.black87)),
+                            Text(
+                              'Sum of ${selectedBills.length} Selected Bills:',
+                              style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.black87),
+                            ),
                             Text(
                               '₹${totalToSettle.toStringAsFixed(2)}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF16A34A)),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: Color(0xFF16A34A),
+                              ),
                             ),
                           ],
                         ),
@@ -2201,7 +2142,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                       TextField(
                         controller: refController,
                         decoration: const InputDecoration(
-                          labelText: 'Settlement Reference / Note',
+                          labelText: 'Unique payment reference (optional)',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -2211,33 +2152,41 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 ),
               ),
               actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('Cancel'),
-                ),
+                if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+                TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white),
-                  onPressed: () {
-                    final amt = double.tryParse(amountController.text.trim()) ?? 0.0;
-                    if (amt <= 0) return;
-
-                    ref.read(ledgerProvider.notifier).recordPayment(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    if (saving) return;
+                    if ((double.tryParse(amountController.text.trim()) ?? 0) > double.parse(limit)) {
+                      setModalState(() => error = 'Maximum for this selection is ₹$limit.');
+                      return;
+                    }
+                    setModalState(() => saving = true);
+                    final result = await ref
+                        .read(ledgerProvider.notifier)
+                        .recordPayment(
                           customerId: customer.id,
-                          amount: amt,
+                          amount: double.tryParse(amountController.text.trim()) ?? 0,
                           paymentMode: method,
                           referenceNumber: refController.text.trim(),
                           note: 'Batch settlement for ${selectedBills.length} bills',
                         );
-
-                    _selectedEntryIds.clear();
+                    if (!dialogCtx.mounted || !context.mounted) return;
+                    if (!result.success) {
+                      setModalState(() {
+                        saving = false;
+                        error = result.message;
+                      });
+                      return;
+                    }
+                    final messenger = ScaffoldMessenger.of(context);
+                    if (mounted) setState(_selectedEntryIds.clear);
                     Navigator.of(dialogCtx).pop();
-                    setState(() {});
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('✅ Batch settlement of ₹${amt.toStringAsFixed(2)} recorded!'),
-                        backgroundColor: AppColors.statusAvailable,
-                      ),
-                    );
+                    messenger.showSnackBar(SnackBar(content: Text(result.message)));
                   },
                   child: const Text('Confirm Batch Settlement'),
                 ),
@@ -2256,12 +2205,20 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     final currentBal = ref.read(ledgerProvider.notifier).getCustomerBalance(customer.id);
     String method = 'UPI';
 
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
       builder: (dialogCtx) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         return StatefulBuilder(
           builder: (context, setModalState) {
+            if (saving) {
+              return const PopScope(
+                canPop: false,
+                child: AlertDialog(title: Text('Confirming payment…'), content: LinearProgressIndicator()),
+              );
+            }
             return AlertDialog(
               insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
               actionsOverflowButtonSpacing: 8,
@@ -2292,7 +2249,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1E293B) : AppColors.borderSubtle,
+                          color: isDark ? AppColors.darkSurface : AppColors.borderSubtle,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
                         ),
@@ -2302,7 +2259,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           spacing: 8,
                           runSpacing: 4,
                           children: [
-                            const Text('Current Pending Balance:', style: TextStyle(fontWeight: FontWeight.w600)),
+                            const Text(
+                              'Current Pending Balance:',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
                             Text(
                               '₹${currentBal.toStringAsFixed(2)}',
                               style: TextStyle(
@@ -2314,74 +2274,75 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           ],
                         ),
                       ),
-                    const SizedBox(height: 14),
+                      const SizedBox(height: 14),
 
-                    // Quick fill full balance button
-                    if (currentBal > 0)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          icon: const Icon(Icons.done_all, size: 16),
-                          label: Text('Full Settlement (₹${currentBal.toStringAsFixed(2)})'),
-                          onPressed: () {
-                            setModalState(() {
-                              amountController.text = currentBal.toStringAsFixed(2);
-                            });
-                          },
+                      // Quick fill full balance button
+                      if (currentBal > 0)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            icon: const Icon(Icons.done_all, size: 16),
+                            label: Text('Full Settlement (₹${currentBal.toStringAsFixed(2)})'),
+                            onPressed: () {
+                              setModalState(() {
+                                amountController.text = currentBal.toStringAsFixed(2);
+                              });
+                            },
+                          ),
+                        ),
+
+                      TextField(
+                        controller: amountController,
+                        autofocus: true,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        decoration: const InputDecoration(
+                          labelText: 'Amount Received (₹) *',
+                          prefixIcon: Icon(Icons.currency_rupee, size: 20),
+                          border: OutlineInputBorder(),
+                          isDense: true,
                         ),
                       ),
+                      const SizedBox(height: 12),
 
-                    TextField(
-                      controller: amountController,
-                      autofocus: true,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                      decoration: const InputDecoration(
-                        labelText: 'Amount Received (₹) *',
-                        prefixIcon: Icon(Icons.currency_rupee, size: 20),
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                      DropdownButtonFormField<String>(
+                        initialValue: method,
+                        decoration: const InputDecoration(
+                          labelText: 'Payment Mode',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'UPI', child: Text('UPI (GPay, PhonePe, Paytm)')),
+                          DropdownMenuItem(value: 'Cash', child: Text('Cash at Counter')),
+                          DropdownMenuItem(
+                            value: 'Bank Transfer',
+                            child: Text('Bank Transfer / NEFT / IMPS'),
+                          ),
+                          DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
+                        ],
+                        onChanged: (val) {
+                          if (val != null) setModalState(() => method = val);
+                        },
                       ),
-                    ),
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 12),
 
-                    DropdownButtonFormField<String>(
-                      initialValue: method,
-                      decoration: const InputDecoration(
-                        labelText: 'Payment Mode',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                      TextField(
+                        controller: refController,
+                        decoration: const InputDecoration(
+                          labelText: 'Unique receipt number / UTR (optional)',
+                          hintText: 'e.g. UTR-902144, GPay Txn ID, or Cash counter receipt',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
                       ),
-                      items: const [
-                        DropdownMenuItem(value: 'UPI', child: Text('UPI (GPay, PhonePe, Paytm)')),
-                        DropdownMenuItem(value: 'Cash', child: Text('Cash at Counter')),
-                        DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer / NEFT / IMPS')),
-                        DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setModalState(() => method = val);
-                      },
-                    ),
-                    const SizedBox(height: 12),
-
-                    TextField(
-                      controller: refController,
-                      decoration: const InputDecoration(
-                        labelText: 'Reference Number / UTR / Note (Optional)',
-                        hintText: 'e.g. UTR-902144, GPay Txn ID, or Cash counter receipt',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('Cancel'),
-                ),
+              actions: [
+                if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+                TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF16A34A),
@@ -2389,32 +2350,29 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                   ),
                   icon: const Icon(Icons.check, size: 18),
                   label: const Text('Save Settlement'),
-                  onPressed: () {
-                    final amt = double.tryParse(amountController.text.trim()) ?? 0.0;
-                    if (amt <= 0) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter an amount greater than ₹0!')),
-                      );
-                      return;
-                    }
-
-                    ref.read(ledgerProvider.notifier).recordPayment(
+                  onPressed: () async {
+                    if (saving) return;
+                    setModalState(() => saving = true);
+                    final result = await ref
+                        .read(ledgerProvider.notifier)
+                        .recordPayment(
                           customerId: customer.id,
-                          amount: amt,
+                          amount: double.tryParse(amountController.text.trim()) ?? 0,
                           paymentMode: method,
                           referenceNumber: refController.text.trim(),
                         );
-
+                    if (!dialogCtx.mounted || !context.mounted) return;
+                    if (!result.success) {
+                      setModalState(() {
+                        saving = false;
+                        error = result.message;
+                      });
+                      return;
+                    }
                     final messenger = ScaffoldMessenger.of(context);
-                    Navigator.of(dialogCtx).pop();
-                    setState(() {});
 
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text('✅ Payment settlement of ₹${amt.toStringAsFixed(2)} recorded!'),
-                        backgroundColor: AppColors.statusAvailable,
-                      ),
-                    );
+                    Navigator.of(dialogCtx).pop();
+                    messenger.showSnackBar(SnackBar(content: Text(result.message)));
                   },
                 ),
               ],

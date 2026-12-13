@@ -287,7 +287,7 @@ class _StaffSwitchDialogState extends ConsumerState<StaffSwitchDialog> {
                   decoration: BoxDecoration(
                     color: isSelected
                         ? AppColors.primary.withValues(alpha: isDark ? 0.25 : 0.12)
-                        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC)),
+                        : (isDark ? AppColors.darkSurface : AppColors.background),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: isSelected ? AppColors.primary : Colors.transparent,
@@ -354,7 +354,7 @@ class _StaffSwitchDialogState extends ConsumerState<StaffSwitchDialog> {
                 shape: BoxShape.circle,
                 color: isFilled
                     ? AppColors.primary
-                    : (isDark ? const Color(0xFF334155) : Colors.grey.shade300),
+                    : (isDark ? AppColors.darkBorder : Colors.grey.shade300),
                 border: Border.all(
                   color: isFilled ? AppColors.primary : Colors.grey.shade400,
                 ),
@@ -439,10 +439,10 @@ class _StaffSwitchDialogState extends ConsumerState<StaffSwitchDialog> {
         height: 52,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+          color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            color: isDark ? AppColors.darkBorder : AppColors.border,
           ),
         ),
         child: child,

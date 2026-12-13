@@ -1,8 +1,12 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
+import '../../core/brand_logo.dart';
+import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import '../../services/speech_service.dart';
@@ -36,13 +40,11 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
       if (mounted) setState(() => _currentTime = DateTime.now());
     });
 
-    _shakeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 400),
-    );
-    _shakeAnimation = Tween<double>(begin: 0, end: 12)
-        .chain(CurveTween(curve: Curves.elasticIn))
-        .animate(_shakeController);
+    _shakeController = AnimationController(vsync: this, duration: const Duration(milliseconds: 400));
+    _shakeAnimation = Tween<double>(
+      begin: 0,
+      end: 12,
+    ).chain(CurveTween(curve: Curves.elasticIn)).animate(_shakeController);
 
     // Auto-focus keyboard for typing PIN immediately
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -174,7 +176,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     final isCloudConnected = ref.watch(supabaseConnectionProvider);
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0F1012) : const Color(0xFFF1F5F9),
+      backgroundColor: isDark ? AppColors.night : AppColors.cream,
       body: Focus(
         focusNode: _keyboardFocusNode,
         autofocus: true,
@@ -245,12 +247,9 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 36),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF141619) : Colors.white,
+              color: isDark ? AppColors.nightSurface : AppColors.surface,
               border: Border(
-                right: BorderSide(
-                  color: isDark ? const Color(0xFF24272D) : const Color(0xFFE2E8F0),
-                  width: 1,
-                ),
+                right: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1),
               ),
             ),
             child: Column(
@@ -367,10 +366,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
               itemBuilder: (ctx, i) {
                 final staff = staffList[i];
                 final isSelected = _selectedStaff?.id == staff.id;
-                return SizedBox(
-                  width: 170,
-                  child: _buildStaffProfileCard(staff, isSelected, isDark),
-                );
+                return SizedBox(width: 170, child: _buildStaffProfileCard(staff, isSelected, isDark));
               },
             ),
           ),
@@ -392,48 +388,49 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFFE11D48), Color(0xFFBE123C), Color(0xFFF59E0B)],
-            ),
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFE11D48).withValues(alpha: 0.35),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: const Icon(Icons.restaurant_rounded, color: Colors.white, size: 24),
-        ),
+        const BrandLogo(size: 56, borderRadius: 14),
         const SizedBox(width: 14),
-        const Flexible(
+        Flexible(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              const Text(
                 'MEHTA RESTAURANT',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.1,
-                ),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1.0),
               ),
-              Text(
-                'POS Terminal & Operational Session',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Colors.grey,
-                  fontWeight: FontWeight.w500,
-                ),
+              const SizedBox(height: 3),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.maroon,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: const Text(
+                      'SINCE 1955',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.gold,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Flexible(
+                    child: Text(
+                      'POS Terminal & Operational Session',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: AppColors.warmGray, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -449,14 +446,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text(
-          timeStr,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0.5,
-          ),
-        ),
+        Text(timeStr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
         const SizedBox(height: 2),
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -484,11 +474,11 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
   // STAFF PROFILE CARD
   // ==========================================
   Widget _buildStaffProfileCard(StaffMember staff, bool isSelected, bool isDark) {
-    Color roleBadgeColor = const Color(0xFF6366F1);
-    if (staff.role == StaffRole.owner) roleBadgeColor = const Color(0xFFE11D48);
-    if (staff.role == StaffRole.manager) roleBadgeColor = const Color(0xFFF59E0B);
-    if (staff.role == StaffRole.cashier) roleBadgeColor = const Color(0xFF10B981);
-    if (staff.role == StaffRole.kitchen) roleBadgeColor = const Color(0xFFF97316);
+    Color roleBadgeColor = AppColors.paymentCard;
+    if (staff.role == StaffRole.owner) roleBadgeColor = AppColors.maroon;
+    if (staff.role == StaffRole.manager) roleBadgeColor = AppColors.bronzeGold;
+    if (staff.role == StaffRole.cashier) roleBadgeColor = AppColors.income;
+    if (staff.role == StaffRole.kitchen) roleBadgeColor = AppColors.terracotta;
 
     return InkWell(
       onTap: () {
@@ -505,17 +495,17 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: isSelected
-              ? roleBadgeColor.withValues(alpha: 0.12)
-              : (isDark ? const Color(0xFF1B1D22) : const Color(0xFFF8FAFC)),
+              ? roleBadgeColor.withValues(alpha: 0.14)
+              : (isDark ? AppColors.nightElevated : AppColors.cream),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? roleBadgeColor : (isDark ? const Color(0xFF2C2F36) : const Color(0xFFE2E8F0)),
+            color: isSelected ? roleBadgeColor : (isDark ? AppColors.darkBorder : AppColors.sand),
             width: isSelected ? 2 : 1,
           ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: roleBadgeColor.withValues(alpha: 0.25),
+                    color: roleBadgeColor.withValues(alpha: 0.22),
                     blurRadius: 10,
                     offset: const Offset(0, 3),
                   ),
@@ -529,12 +519,9 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
               height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF252830) : Colors.white,
+                color: isDark ? AppColors.nightSurface : Colors.white,
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: isSelected ? roleBadgeColor : Colors.transparent,
-                  width: 1.5,
-                ),
+                border: Border.all(color: isSelected ? roleBadgeColor : Colors.transparent, width: 1.5),
               ),
               child: Text(staff.avatarIcon, style: const TextStyle(fontSize: 22)),
             ),
@@ -557,23 +544,28 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
                   const SizedBox(height: 3),
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: roleBadgeColor.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          staff.roleDisplayName.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.bold,
-                            color: roleBadgeColor,
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: roleBadgeColor.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              staff.roleDisplayName.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.bold,
+                                color: roleBadgeColor,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                       if (isSelected) ...[
-                        const Spacer(),
+                        const SizedBox(width: 3),
                         Icon(Icons.check_circle_rounded, color: roleBadgeColor, size: 16),
                       ],
                     ],
@@ -591,16 +583,14 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
   // PIN PAD & AUTHENTICATION CARD
   // ==========================================
   Widget _buildPinCard(bool isDark) {
+    final pinAccent = isDark ? AppColors.gold : AppColors.maroon;
     return Container(
       width: 380,
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF181A1F) : Colors.white,
+        color: isDark ? AppColors.nightSurface : AppColors.surface,
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: isDark ? const Color(0xFF2C2F36) : const Color(0xFFE2E8F0),
-          width: 1,
-        ),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.08),
@@ -617,7 +607,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFFE11D48).withValues(alpha: 0.1),
+                color: pinAccent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
@@ -627,27 +617,23 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
                   const SizedBox(width: 8),
                   Text(
                     '${_selectedStaff!.name} (${_selectedStaff!.roleDisplayName})',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFFE11D48),
-                    ),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pinAccent),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 12),
           ] else ...[
-            const Icon(Icons.lock_outline_rounded, size: 32, color: Color(0xFF6366F1)),
+            Icon(Icons.lock_outline_rounded, size: 32, color: pinAccent),
             const SizedBox(height: 6),
-            const Text(
-              'Enter Staff PIN',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            const Text('Enter Staff PIN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Type your 4-digit code to log in',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+              style: TextStyle(
+                fontSize: 12,
+                color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+              ),
             ),
             const SizedBox(height: 14),
           ],
@@ -672,19 +658,20 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: isFilled
-                        ? (_errorMessage != null ? Colors.red : const Color(0xFFE11D48))
-                        : (isDark ? const Color(0xFF2C2F36) : const Color(0xFFE2E8F0)),
+                        ? (_errorMessage != null ? AppColors.expense : pinAccent)
+                        : (isDark ? AppColors.nightElevated : AppColors.surfaceSecondary),
                     border: Border.all(
                       color: isFilled
-                          ? (_errorMessage != null ? Colors.red : const Color(0xFFE11D48))
-                          : (isDark ? const Color(0xFF40444D) : const Color(0xFFCBD5E1)),
+                          ? (_errorMessage != null ? AppColors.expense : pinAccent)
+                          : (isDark ? AppColors.darkBorder : AppColors.borderStrong),
                       width: 2,
                     ),
                     boxShadow: isFilled
                         ? [
                             BoxShadow(
-                              color: (_errorMessage != null ? Colors.red : const Color(0xFFE11D48))
-                                  .withValues(alpha: 0.4),
+                              color: (_errorMessage != null ? AppColors.expense : pinAccent).withValues(
+                                alpha: 0.4,
+                              ),
                               blurRadius: 8,
                             ),
                           ]
@@ -760,7 +747,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
             const SizedBox(width: 14),
             _buildDigitKey('0', isDark),
             const SizedBox(width: 14),
-            _buildSpecialKey('⌫', 'Backspace', _onBackspace, isDark, color: const Color(0xFFE11D48)),
+            _buildSpecialKey('⌫', 'Backspace', _onBackspace, isDark, color: AppColors.maroon),
           ],
         ),
       ],
@@ -790,12 +777,9 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
           height: 64,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF22252C) : const Color(0xFFF1F5F9),
+            color: isDark ? AppColors.nightElevated : AppColors.surfaceSecondary,
             shape: BoxShape.circle,
-            border: Border.all(
-              color: isDark ? const Color(0xFF2E323B) : const Color(0xFFE2E8F0),
-              width: 1.5,
-            ),
+            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1.5),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
@@ -809,7 +793,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF1E293B),
+              color: isDark ? AppColors.parchment : AppColors.ink,
             ),
           ),
         ),
@@ -834,20 +818,13 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
           height: 64,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF22252C) : const Color(0xFFF1F5F9),
+            color: isDark ? AppColors.nightElevated : AppColors.surfaceSecondary,
             shape: BoxShape.circle,
-            border: Border.all(
-              color: isDark ? const Color(0xFF2E323B) : const Color(0xFFE2E8F0),
-              width: 1.5,
-            ),
+            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1.5),
           ),
           child: Text(
             symbol,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color),
           ),
         ),
       ),
@@ -861,11 +838,9 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A1C21) : const Color(0xFFF8FAFC),
+        color: isDark ? AppColors.nightElevated : AppColors.cream,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? const Color(0xFF2A2D34) : const Color(0xFFE2E8F0),
-        ),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand),
       ),
       child: const Row(
         mainAxisSize: MainAxisSize.min,

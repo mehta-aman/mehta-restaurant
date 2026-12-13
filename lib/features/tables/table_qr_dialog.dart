@@ -5,6 +5,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/theme.dart';
+import '../../core/brand_logo.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import '../menu/digital_menu_screen.dart';
@@ -99,28 +100,28 @@ class _TableQrCardsDialogState extends ConsumerState<TableQrCardsDialog> {
                   style: pw.TextStyle(
                     fontSize: 18,
                     fontWeight: pw.FontWeight.bold,
-                    color: PdfColors.orange900,
+                    color: PdfColor.fromInt(0xFF7B1B1A),
                   ),
                 ),
                 pw.SizedBox(height: 4),
                 pw.Text(
-                  settings.tagline.isNotEmpty ? settings.tagline : 'Contactless Digital Menu & Ordering',
+                  settings.tagline.isNotEmpty ? settings.tagline : 'Since 1955 • Contactless Digital Menu & Ordering',
                   style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
                 ),
                 pw.SizedBox(height: 12),
                 pw.Container(
                   padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: pw.BoxDecoration(
-                    color: PdfColors.orange100,
+                    color: PdfColor.fromInt(0xFFFAF6EE),
                     borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-                    border: pw.Border.all(color: PdfColors.orange400),
+                    border: pw.Border.all(color: PdfColor.fromInt(0xFFC68949)),
                   ),
                   child: pw.Text(
                     'TABLE ${table.tableNumber} ${table.name.isNotEmpty && table.name != table.tableNumber ? "• ${table.name.toUpperCase()} " : ""}• ${table.section.toUpperCase()} • ${table.capacity} SEATER',
                     style: pw.TextStyle(
                       fontSize: 11,
                       fontWeight: pw.FontWeight.bold,
-                      color: PdfColors.orange900,
+                      color: PdfColor.fromInt(0xFF7B1B1A),
                     ),
                   ),
                 ),
@@ -139,7 +140,7 @@ class _TableQrCardsDialogState extends ConsumerState<TableQrCardsDialog> {
                 ),
                 pw.SizedBox(height: 10),
                 pw.Text(
-                  'Free Wi-Fi available • Mehta Restaurant',
+                  'Free Wi-Fi available • Mehta Restaurant • Since 1955',
                   style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
                 ),
               ],
@@ -273,14 +274,14 @@ class _TableQrCardsDialogState extends ConsumerState<TableQrCardsDialog> {
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: isDark
-                          ? [const Color(0xFF1E293B), const Color(0xFF0F172A)]
+                          ? [AppColors.darkSurface, AppColors.darkBackground]
                           : [Colors.white, const Color(0xFFFFF7ED)],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFFED7AA),
+                      color: isDark ? AppColors.darkBorder : const Color(0xFFFED7AA),
                       width: 1.5,
                     ),
                     boxShadow: [
@@ -297,7 +298,7 @@ class _TableQrCardsDialogState extends ConsumerState<TableQrCardsDialog> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.restaurant, color: AppColors.primary, size: 20),
+                          const BrandLogo(size: 36, borderRadius: 8),
                           const SizedBox(width: 8),
                           Text(
                             settings.restaurantName.toUpperCase(),

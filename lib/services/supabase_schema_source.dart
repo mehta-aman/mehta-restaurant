@@ -1645,4 +1645,156 @@ $$;
 
 GRANT EXECUTE ON FUNCTION rename_menu_category(UUID, TEXT, TEXT) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION delete_menu_category_and_reassign(UUID, TEXT, TEXT) TO anon, authenticated, service_role;
+-- Apply after 003. Preserve the existing RPC signature and execution grants.
+CREATE OR REPLACE FUNCTION public.record_khata_settlement(
+    p_customer_id TEXT, p_amount NUMERIC, p_payment_method TEXT DEFAULT 'cash',
+    p_reference_number TEXT DEFAULT NULL, p_description TEXT DEFAULT 'Khata Repayment',
+    p_staff_id UUID DEFAULT NULL
+) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_ref TEXT := btrim(p_reference_number);
+    v_mode TEXT := lower(btrim(p_payment_method));
+    v_balance NUMERIC;
+    v_entry public.ledger_entries%ROWTYPE;
+    v_replay BOOLEAN;
+BEGIN
+    IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 99999999.99 OR
+       round(p_amount, 2) <> p_amount OR coalesce(v_ref, '') = '' OR
+       coalesce(v_mode, '') NOT IN ('upi','cash','bank_transfer','cheque') THEN
+        RAISE EXCEPTION 'Invalid settlement details';
+    END IF;
+
+    -- Serialize settlement decisions for one customer. The app reads ledger_entries,
+    -- including opening balances and manual bills that may only exist there.
+    PERFORM 1 FROM public.customers WHERE id = p_customer_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Unknown customer'; END IF;
+    SELECT coalesce(sum(CASE WHEN type = 'debit' THEN amount ELSE -amount END), 0)
+      INTO v_balance FROM public.ledger_entries WHERE customer_id = p_customer_id;
+
+    SELECT * INTO v_entry FROM public.ledger_entries
+      WHERE customer_id = p_customer_id AND reference_type = 'PAYMENT'
+        AND lower(btrim(reference_number)) = lower(v_ref)
+      ORDER BY date DESC LIMIT 1;
+    v_replay := FOUND;
+    IF v_replay THEN
+        IF v_entry.type <> 'credit' OR v_entry.amount <> p_amount OR
+           v_entry.description IS DISTINCT FROM p_description OR NOT EXISTS (
+              SELECT 1 FROM public.payments WHERE customer_id = p_customer_id
+                AND reference_number = v_entry.reference_number AND amount = p_amount
+                AND method = CASE WHEN v_mode = 'cheque' THEN 'other' ELSE v_mode END
+           ) THEN RAISE EXCEPTION 'Conflicting payment reference'; END IF;
+    ELSE
+        IF EXISTS (SELECT 1 FROM public.customer_ledger WHERE customer_id = p_customer_id
+                   AND reference_type = 'PAYMENT' AND lower(btrim(reference_number)) = lower(v_ref))
+        THEN RAISE EXCEPTION 'Prior settlement needs reconciliation'; END IF;
+        IF p_amount > v_balance THEN RAISE EXCEPTION 'Payment exceeds outstanding balance'; END IF;
+        INSERT INTO public.ledger_entries
+          (id, customer_id, type, amount, reference_type, reference_number, description, date)
+          VALUES ('l_' || gen_random_uuid()::text, p_customer_id, 'credit', p_amount,
+                  'PAYMENT', v_ref, p_description, now()) RETURNING * INTO v_entry;
+        INSERT INTO public.customer_ledger
+          (customer_id, entry_type, amount, reference_type, reference_number, description)
+          VALUES (p_customer_id, 'credit', p_amount, 'PAYMENT', v_ref, p_description);
+        INSERT INTO public.payments (customer_id, amount, method, reference_number, notes)
+          VALUES (p_customer_id, p_amount, CASE WHEN v_mode = 'cheque' THEN 'other' ELSE v_mode END,
+                  v_ref, p_description);
+        INSERT INTO public.activity_logs (user_id, action, entity_name, entity_id, details)
+          VALUES (p_staff_id, 'KHATA_SETTLEMENT', 'customers', p_customer_id,
+                  jsonb_build_object('amount', p_amount, 'method', v_mode, 'reference', v_ref));
+        v_balance := v_balance - p_amount;
+    END IF;
+    RETURN jsonb_build_object('success', true, 'customer_id', p_customer_id,
+      'amount_settled', p_amount, 'reference_number', v_entry.reference_number,
+      'new_balance', v_balance, 'entry_id', v_entry.id, 'date', v_entry.date,
+      'idempotent_replay', v_replay);
+END;
+$$;
+
+-- Versioned entry point keeps new clients from invoking a pre-migration server.
+-- Invoker rights retain the caller's permission requirements on the original RPC.
+CREATE OR REPLACE FUNCTION public.record_khata_settlement_v2(
+    p_customer_id TEXT, p_amount NUMERIC, p_payment_method TEXT,
+    p_reference_number TEXT, p_description TEXT
+) RETURNS JSONB LANGUAGE sql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT public.record_khata_settlement($1, $2, $3, $4, $5, NULL::uuid);
+$$;
+-- Requires migrations 003 and 007. Save split details in the checkout transaction.
+CREATE OR REPLACE FUNCTION public.finalize_split_invoice(
+    p_idempotency_key TEXT, p_table_number TEXT, p_subtotal NUMERIC,
+    p_tax_amount NUMERIC, p_grand_total NUMERIC, p_cash_paid NUMERIC,
+    p_upi_paid NUMERIC, p_credit_amount NUMERIC, p_customer_name TEXT,
+    p_customer_phone TEXT, p_customer_id TEXT, p_items JSONB,
+    p_upi_reference TEXT, p_staff_id UUID, p_splits JSONB, p_split_summary TEXT
+) RETURNS JSONB LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    result JSONB;
+    cash NUMERIC;
+    upi NUMERIC;
+    credit NUMERIC;
+BEGIN
+    IF p_splits IS NULL OR jsonb_typeof(p_splits) <> 'array' OR jsonb_array_length(p_splits) < 2
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_splits) s
+          WHERE coalesce(s->>'payment_mode','') NOT IN ('Cash','UPI','Credit')
+             OR coalesce((s->>'amount')::numeric,0) <= 0
+             OR round((s->>'amount')::numeric,2) <> (s->>'amount')::numeric
+             OR (s->>'payment_mode' <> 'Credit' AND s->>'is_paid' IS DISTINCT FROM 'true'))
+    THEN RAISE EXCEPTION 'Invalid payer details'; END IF;
+    SELECT coalesce(sum(amount) FILTER (WHERE payment_mode='Cash'),0),
+           coalesce(sum(amount) FILTER (WHERE payment_mode='UPI'),0),
+           coalesce(sum(amount) FILTER (WHERE payment_mode='Credit'),0)
+      INTO cash, upi, credit FROM jsonb_to_recordset(p_splits) AS t(amount numeric,payment_mode text);
+    IF cash IS DISTINCT FROM round(p_cash_paid,2) OR upi IS DISTINCT FROM round(p_upi_paid,2)
+       OR credit IS DISTINCT FROM round(p_credit_amount,2)
+       OR cash + upi + credit IS DISTINCT FROM p_grand_total
+    THEN RAISE EXCEPTION 'Payer totals do not match invoice'; END IF;
+    result := public.finalize_invoice_transaction(p_idempotency_key,p_table_number,p_subtotal,
+        p_tax_amount,p_grand_total,cash,upi,credit,p_customer_name,p_customer_phone,
+        p_customer_id,p_items,p_upi_reference,p_staff_id);
+    IF result->>'success' IS DISTINCT FROM 'true' THEN RETURN result; END IF;
+    IF result->>'idempotent_replay' = 'true' THEN
+        IF NOT EXISTS (SELECT 1 FROM public.invoices WHERE id=p_idempotency_key AND splits=p_splits)
+        THEN RAISE EXCEPTION 'Split details changed since checkout'; END IF;
+    ELSE
+        UPDATE public.invoices SET splits=p_splits, split_summary=p_split_summary
+          WHERE id=p_idempotency_key;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Split save failed'; END IF;
+    END IF;
+    RETURN result;
+END;
+$$;
+
+-- Lock the invoice before cancellation and reverse the original debit only once.
+CREATE OR REPLACE FUNCTION public.void_invoice_transaction(
+    p_invoice_number TEXT, p_reason TEXT DEFAULT 'Voided by Management', p_staff_id UUID DEFAULT NULL
+) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    bill public.invoices%ROWTYPE;
+    customer TEXT;
+BEGIN
+    SELECT * INTO bill FROM public.invoices WHERE invoice_number=p_invoice_number FOR UPDATE;
+    IF NOT FOUND THEN RETURN jsonb_build_object('success',false,'message','Invoice missing'); END IF;
+    IF bill.is_voided THEN
+        RETURN jsonb_build_object('success',true,'invoice_number',p_invoice_number,'idempotent_replay',true);
+    END IF;
+    IF bill.credit_amount > 0 THEN
+        SELECT customer_id INTO STRICT customer FROM public.ledger_entries
+          WHERE reference_type='INVOICE' AND reference_number=p_invoice_number AND type='debit'
+            AND amount=bill.credit_amount;
+        INSERT INTO public.customer_ledger(customer_id,entry_type,amount,reference_type,reference_number,description)
+          VALUES(customer,'credit',bill.credit_amount,'VOID_REVERSAL','VOID:' || p_invoice_number,p_reason);
+        INSERT INTO public.ledger_entries(id,customer_id,type,amount,reference_type,reference_number,description,date)
+          VALUES('l_' || gen_random_uuid()::text,customer,'credit',bill.credit_amount,
+                 'VOID_REVERSAL','VOID:' || p_invoice_number,p_reason,now());
+    END IF;
+    UPDATE public.invoices SET is_voided=true,void_reason=p_reason WHERE id=bill.id;
+    INSERT INTO public.activity_logs(user_id,action,entity_name,entity_id,details)
+      VALUES(p_staff_id,'VOID_INVOICE','invoices',bill.id,jsonb_build_object(
+          'invoice_number',p_invoice_number,'reason',p_reason,'grand_total',bill.grand_total,
+          'credit_reversed',bill.credit_amount));
+    RETURN jsonb_build_object('success',true,'invoice_number',p_invoice_number);
+END;
+$$;
+-- Existing products remain priced per item. For weighed products price is INR per kg.
+ALTER TABLE public.menu_items
+  ADD COLUMN IF NOT EXISTS sold_by_weight boolean NOT NULL DEFAULT false;
 ''';

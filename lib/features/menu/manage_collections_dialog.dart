@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../core/app_typography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
@@ -14,6 +16,7 @@ class ManageCollectionsDialog extends ConsumerStatefulWidget {
 class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialog> {
   final TextEditingController _newCollectionController = TextEditingController();
   String? _inlineError;
+  String? _notice;
   bool _isBusy = false;
 
   @override
@@ -31,6 +34,7 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
 
     setState(() {
       _inlineError = null;
+      _notice = null;
       _isBusy = true;
     });
 
@@ -82,7 +86,7 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
       return;
     }
 
-    String? targetCategory = otherCollections.isNotEmpty ? otherCollections.first.name : null;
+    String? targetCategory;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -90,6 +94,7 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return AlertDialog(
+              scrollable: true,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               title: Row(
                 children: [
@@ -111,13 +116,19 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: targetCategory,
                       decoration: const InputDecoration(
                         labelText: 'Move items to collection',
                         border: OutlineInputBorder(),
                       ),
                       items: otherCollections
-                          .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name)))
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.name,
+                              child: Text(c.name, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
                           .toList(),
                       onChanged: (val) {
                         if (val != null) setDialogState(() => targetCategory = val);
@@ -127,16 +138,15 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
                 ],
               ),
               actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('Cancel'),
-                ),
+                TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.red.shade700,
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: () => Navigator.of(ctx).pop(true),
+                  onPressed: itemCount > 0 && targetCategory == null
+                      ? null
+                      : () => Navigator.of(ctx).pop(true),
                   child: Text(itemCount > 0 ? 'Move Items & Delete' : 'Delete'),
                 ),
               ],
@@ -148,10 +158,9 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
 
     if (confirmed != true || !mounted) return;
 
-    final res = await ref.read(menuCollectionsProvider.notifier).deleteCollection(
-          collection.id,
-          reassignTo: itemCount > 0 ? targetCategory : null,
-        );
+    final res = await ref
+        .read(menuCollectionsProvider.notifier)
+        .deleteCollection(collection.id, reassignTo: itemCount > 0 ? targetCategory : null);
     if (!mounted) return;
     if (!res.success) {
       _showStatusSnack(res.message ?? 'Could not delete collection', isError: true);
@@ -166,18 +175,16 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
   }
 
   void _showStatusSnack(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.red.shade700 : null,
-      ),
-    );
+    setState(() {
+      _notice = isError ? null : message;
+      _inlineError = isError ? message : null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final collections = ref.watch(menuCollectionsProvider);
-    final menuItems = ref.watch(menuProvider);
+    final menuItems = ref.watch(catalogItemsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final activeCount = collections.where((c) => c.isActive).length;
 
@@ -188,246 +195,336 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
       countsByCollection[key] = (countsByCollection[key] ?? 0) + 1;
     }
 
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(20, 18, 16, 10),
-      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-      title: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.collections_bookmark_outlined, color: AppColors.primary, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Manage Menu Collections', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                Text(
-                  '${collections.length} collections • $activeCount visible on POS & Digital Menu',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.normal,
-                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 540,
-        height: 460,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Create new collection bar
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _newCollectionController,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => _handleAddCollection(),
-                    onChanged: (_) {
-                      if (_inlineError != null) setState(() => _inlineError = null);
-                    },
-                    decoration: InputDecoration(
-                      labelText: 'New Collection Name',
-                      hintText: 'e.g. Thalis, Combos, Sweets, Chinese',
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      errorText: _inlineError,
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    final notifier = ref.read(menuCollectionsProvider.notifier);
+    if (!ref.watch(currentStaffProvider).canEditMenu) {
+      return const AlertDialog(content: Text('Manager access required.'));
+    }
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+      child: SizedBox(
+        width: 620,
+        height: 600,
+        child: Padding(
+          padding: EdgeInsets.all(compact ? 12 : 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Collections',
+                      style: AppTypography.section,
                     ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  height: 44,
-                  child: FilledButton.icon(
-                    onPressed: _isBusy ? null : _handleAddCollection,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Drag or use arrows to reorder how collections appear in POS & Digital Menu:',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+                ],
               ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: collections.isEmpty
-                  ? const Center(child: Text('No collections yet. Add one above to organize your menu.'))
-                  : ReorderableListView.builder(
-                      buildDefaultDragHandles: false,
-                      itemCount: collections.length,
-                      onReorderItem: (oldIndex, newIndex) {
-                        ref.read(menuCollectionsProvider.notifier).reorderCollections(oldIndex, newIndex);
+              if (MediaQuery.viewInsetsOf(context).bottom == 0)
+                Text(
+                  '$activeCount of ${collections.length} visible on POS and digital menu',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _newCollectionController,
+                      enabled: !_isBusy,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _handleAddCollection(),
+                      onChanged: (_) {
+                        if (_inlineError != null || _notice != null) {
+                          setState(() {
+                            _inlineError = null;
+                            _notice = null;
+                          });
+                        }
                       },
-                      itemBuilder: (context, index) {
-                        final col = collections[index];
-                        final itemCount = countsByCollection[col.name.trim().toLowerCase()] ?? 0;
-                        final others = collections.where((c) => c.id != col.id).toList();
-
-                        return Card(
-                          key: ValueKey(col.id),
-                          elevation: 0,
-                          margin: const EdgeInsets.only(bottom: 8),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(
-                              color: col.isActive
-                                  ? (isDark ? AppColors.darkBorder : AppColors.border)
-                                  : Colors.orange.withValues(alpha: 0.4),
-                            ),
-                          ),
-                          color: col.isActive
-                              ? Theme.of(context).cardColor
-                              : (isDark ? const Color(0xFF27272A) : Colors.grey.shade100),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            child: Row(
-                              children: [
-                                ReorderableDragStartListener(
-                                  index: index,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                                    child: Icon(
-                                      Icons.drag_indicator,
-                                      size: 20,
-                                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              col.name,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 14,
-                                                color: col.isActive ? null : AppColors.textSecondary,
-                                              ),
-                                            ),
-                                          ),
-                                          if (!col.isActive) ...[
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                              decoration: BoxDecoration(
-                                                color: Colors.orange.withValues(alpha: 0.15),
-                                                borderRadius: BorderRadius.circular(4),
-                                              ),
-                                              child: const Text(
-                                                'HIDDEN',
-                                                style: TextStyle(
-                                                  fontSize: 9.5,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Colors.orange,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                      Text(
-                                        itemCount == 0
-                                            ? 'Empty collection'
-                                            : '$itemCount ${itemCount == 1 ? 'item' : 'items'}',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.arrow_upward, size: 17),
-                                  tooltip: 'Move Up',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: index > 0
-                                      ? () => ref.read(menuCollectionsProvider.notifier).moveCollection(col.id, -1)
-                                      : null,
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.arrow_downward, size: 17),
-                                  tooltip: 'Move Down',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: index < collections.length - 1
-                                      ? () => ref.read(menuCollectionsProvider.notifier).moveCollection(col.id, 1)
-                                      : null,
-                                ),
-                                Tooltip(
-                                  message: col.isActive ? 'Visible on POS & Digital Menu' : 'Hidden from POS & Digital Menu',
-                                  child: Switch(
-                                    value: col.isActive,
-                                    onChanged: (_) async {
-                                      final res = await ref
-                                          .read(menuCollectionsProvider.notifier)
-                                          .toggleCollectionActive(col.id);
-                                      if (!mounted) return;
-                                      if (res.message != null) _showStatusSnack(res.message!);
-                                    },
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 18),
-                                  tooltip: 'Rename Collection',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _showRenameDialog(col),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                  tooltip: 'Delete Collection',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _showDeleteDialog(col, itemCount, others),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
+                      decoration: const InputDecoration(labelText: 'New Collection Name', isDense: true),
                     ),
-            ),
-          ],
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: _isBusy ? null : _handleAddCollection, child: const Text('Add')),
+                ],
+              ),
+              if (_inlineError != null || _notice != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    _inlineError ?? _notice!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: _inlineError == null ? null : Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: ReorderableListView.builder(
+                  buildDefaultDragHandles: false,
+                  itemCount: collections.length,
+                  onReorderItem: (from, to) => notifier.reorderCollections(from, to),
+                  itemBuilder: (context, index) {
+                    final col = collections[index];
+                    final count = countsByCollection[col.name.trim().toLowerCase()] ?? 0;
+                    return Container(
+                      key: ValueKey(col.id),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.border),
+                        ),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          ReorderableDragStartListener(
+                            index: index,
+                            child: const MouseRegion(
+                              cursor: SystemMouseCursors.grab,
+                              child: Padding(
+                                padding: EdgeInsets.only(right: 6),
+                                child: Icon(Icons.drag_indicator, size: 18),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => _showRenameDialog(col),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      col.name,
+                                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                                    ),
+                                    Text(
+                                      '$count ${count == 1 ? "item" : "items"} · ${col.isActive ? "Visible" : "Hidden"}',
+                                      style: Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (!compact)
+                            TextButton.icon(
+                              onPressed: () => showCollectionItems(context, col),
+                              icon: const Icon(Icons.drive_file_move_outlined, size: 18),
+                              label: const Text('Move items here'),
+                            ),
+                          Tooltip(
+                            message: col.isActive
+                                ? 'Hide from POS and digital menu'
+                                : 'Show on POS and digital menu',
+                            child: Switch(
+                              value: col.isActive,
+                              activeTrackColor: AppColors.income,
+                              onChanged: (_) async {
+                                final res = await notifier.toggleCollectionActive(col.id);
+                                if (mounted) {
+                                  _showStatusSnack(
+                                    res.message ??
+                                        '${col.name} is now ${col.isActive ? "hidden" : "visible"}.',
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Rename Collection',
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () => _showRenameDialog(col),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: 'Manage ${col.name}',
+                            onSelected: (action) {
+                              switch (action) {
+                                case 'move':
+                                  showCollectionItems(context, col);
+                                case 'up':
+                                  notifier.moveCollection(col.id, -1);
+                                case 'down':
+                                  notifier.moveCollection(col.id, 1);
+                                case 'delete':
+                                  _showDeleteDialog(
+                                    col,
+                                    count,
+                                    collections.where((c) => c.id != col.id).toList(),
+                                  );
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              if (compact) const PopupMenuItem(value: 'move', child: Text('Move items here')),
+                              PopupMenuItem(value: 'up', enabled: index > 0, child: const Text('Move Up')),
+                              PopupMenuItem(
+                                value: 'down',
+                                enabled: index < collections.length - 1,
+                                child: const Text('Move Down'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Delete Collection', style: TextStyle(color: AppColors.expense)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Done'),
-        ),
-      ],
     );
   }
 }
 
-/// Reusable dialog for creating or renaming a menu collection with safe controller disposal.
+Future<void> showCollectionItems(BuildContext context, MenuCollection collection) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _MoveItemsDialog(collection.id),
+  );
+}
+
+class _MoveItemsDialog extends ConsumerStatefulWidget {
+  const _MoveItemsDialog(this.id);
+  final String id;
+  @override
+  ConsumerState<_MoveItemsDialog> createState() => _MoveItemsDialogState();
+}
+
+class _MoveItemsDialogState extends ConsumerState<_MoveItemsDialog> {
+  final _ids = <String>{};
+  String _query = '';
+  bool _saving = false;
+  bool _failed = false;
+
+  Future<void> _save() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _saving = true);
+    final ok = await ref.read(menuProvider.notifier).moveItemsToCollection(Set.of(_ids), widget.id);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context);
+    } else {
+      setState(() {
+        _saving = false;
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final target = ref.watch(menuCollectionsProvider).where((c) => c.id == widget.id).firstOrNull;
+    if (target == null || !ref.watch(currentStaffProvider).canEditMenu) {
+      return AlertDialog(
+        content: const Text('Collection unavailable.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      );
+    }
+    final items = ref
+        .watch(catalogItemsProvider)
+        .where(
+          (item) =>
+              item.category.trim().toLowerCase() != target.name.trim().toLowerCase() &&
+              '${item.name} ${item.sku} ${item.category}'.toLowerCase().contains(_query),
+        )
+        .toList();
+    return PopScope(
+      canPop: !_saving,
+      child: Dialog(
+        insetPadding: const EdgeInsets.all(12),
+        child: SizedBox(
+          width: 520,
+          height: 560,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Move to ${target.name}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.section,
+                ),
+                if (!target.isActive) const Text('Hidden on POS and digital menu'),
+                const SizedBox(height: 10),
+                TextField(
+                  enabled: !_saving,
+                  decoration: const InputDecoration(
+                    hintText: 'Search items, SKU or collection',
+                    prefixIcon: Icon(Icons.search),
+                    isDense: true,
+                  ),
+                  onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
+                ),
+                Expanded(
+                  child: items.isEmpty
+                      ? const Center(child: Text('No matching items in other collections.'))
+                      : ListView.builder(
+                          itemCount: items.length,
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            return CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                item.name,
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                '${item.sku} · ${item.category.isEmpty ? 'Unassigned' : item.category}',
+                              ),
+                              value: _ids.contains(item.id),
+                              onChanged: _saving
+                                  ? null
+                                  : (checked) => setState(() {
+                                      if (checked == true) {
+                                        _ids.add(item.id);
+                                      } else {
+                                        _ids.remove(item.id);
+                                      }
+                                    }),
+                            );
+                          },
+                        ),
+                ),
+                if (_failed) const Text('Could not confirm all moves. Check the menu and retry.'),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: _saving ? null : () => Navigator.pop(context),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _ids.isEmpty || _saving ? null : _save,
+                      child: Text(_saving ? 'Saving…' : 'Move (${_ids.length})'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class CollectionNamePromptDialog extends StatefulWidget {
   final String title;
   final String? subtitle;
@@ -477,16 +574,14 @@ class _CollectionNamePromptDialogState extends State<CollectionNamePromptDialog>
   Widget build(BuildContext context) {
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      scrollable: true,
       title: Text(widget.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.subtitle != null) ...[
-            Text(
-              widget.subtitle!,
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-            ),
+            Text(widget.subtitle!, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             const SizedBox(height: 12),
           ],
           TextField(
@@ -506,14 +601,8 @@ class _CollectionNamePromptDialogState extends State<CollectionNamePromptDialog>
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(widget.confirmLabel),
-        ),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
       ],
     );
   }

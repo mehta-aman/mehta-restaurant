@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
+import '../../core/workspace_header.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import '../billing/billing_dialog.dart';
@@ -135,7 +136,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                         double mainAxisExtent;
                         double spacing;
 
-                        if (width < 500) {
+                        if (width < 640) {
                           crossAxisCount = 2;
                           mainAxisExtent = 190;
                           spacing = 10;
@@ -200,27 +201,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
     required StaffMember currentStaff,
   }) {
     return Container(
-      margin: EdgeInsets.fromLTRB(
-        isMobile ? 10 : 20,
-        isMobile ? 10 : 16,
-        isMobile ? 10 : 20,
-        8,
-      ),
-      padding: EdgeInsets.all(isMobile ? 12 : 18),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.border,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+      padding: EdgeInsets.fromLTRB(isMobile ? 12 : 24, 16, isMobile ? 12 : 24, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -232,14 +213,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Floor & Tables',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
+                    const Expanded(child: WorkspaceTitle('Tables', compact: true)),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
@@ -265,7 +239,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  ' Tables •  Total Seats',
+                  '$totalTables Tables • $totalSeats Total Seats',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
@@ -289,22 +263,19 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
               ],
             ),
           ] else ...[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 10,
               children: [
                 // Title & Metrics
-                Row(
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 6,
                   children: [
-                    const Text(
-                      'Floor & Tables',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
+                    const WorkspaceTitle('Tables'),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
@@ -312,7 +283,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        ' Tables •  Seats',
+                        '$totalTables Tables • $totalSeats Seats',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -320,7 +291,6 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
@@ -716,7 +686,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
 
     if (!table.isEnabled) {
       statusColor = isDark ? Colors.grey.shade400 : Colors.grey.shade700;
-      statusBg = isDark ? const Color(0xFF334155) : Colors.grey.shade200;
+      statusBg = isDark ? AppColors.darkBorder : Colors.grey.shade200;
       statusText = 'DISABLED / OFF';
     } else {
       switch (table.status) {
@@ -756,7 +726,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: !table.isEnabled
-              ? (isDark ? const Color(0xFF334155) : Colors.grey.shade400)
+              ? (isDark ? AppColors.darkBorder : Colors.grey.shade400)
               : (isOccupied
                   ? (isLongSitting ? AppColors.accent : statusColor.withValues(alpha: 0.6))
                   : (isDark ? AppColors.darkBorder : AppColors.border)),
@@ -812,7 +782,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                               ? const Color(0xFF64748B)
                               : (table.isMergedMaster
                                   ? const Color(0xFF6366F1)
-                                  : (isOccupied ? AppColors.primary : (isDark ? const Color(0xFF334155) : AppColors.borderSubtle))),
+                                  : (isOccupied ? AppColors.primary : (isDark ? AppColors.darkBorder : AppColors.borderSubtle))),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
@@ -833,7 +803,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                           decoration: BoxDecoration(
                             color: isLongSitting
                                 ? (isDark ? const Color(0xFF451A03) : AppColors.accentLight)
-                                : (isDark ? const Color(0xFF1E293B) : AppColors.background),
+                                : (isDark ? AppColors.darkSurface : AppColors.background),
                             borderRadius: BorderRadius.circular(4),
                             border: Border.all(color: isLongSitting ? AppColors.accent : (isDark ? AppColors.darkBorder : AppColors.border)),
                           ),
@@ -1291,24 +1261,8 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                     final order = orders[sourceTable];
                     if (order != null) {
                       // Move order to target table
-                      ref.read(ordersProvider.notifier).removeOrder(sourceTable);
-                      final movedOrder = Order(
-                        id: order.id,
-                        orderNumber: order.orderNumber,
-                        tableNumber: targetTable,
-                        items: order.items,
-                        discount: order.discount,
-                        taxRate: order.taxRate,
-                        customerName: order.customerName,
-                        customerPhone: order.customerPhone,
-                        createdAt: order.createdAt,
-                      );
-                      // Update orders map
-                      ref.read(ordersProvider.notifier).initializeOrder(targetTable, taxRate: order.taxRate);
-                      for (final item in order.items) {
-                        final menuItem = ref.read(menuProvider).firstWhere((m) => m.id == item.menuItemId);
-                        ref.read(ordersProvider.notifier).addItemToOrder(targetTable, menuItem, quantity: item.quantity, notes: item.notes);
-                      }
+                      final movedOrder = order.copyWith(tableNumber: targetTable);
+                      ref.read(ordersProvider.notifier).transferOrder(sourceTable, movedOrder);
                       ref.read(tablesProvider.notifier).occupyTable(targetTable, 4, movedOrder.id);
                       ref.read(tablesProvider.notifier).releaseTable(sourceTable);
                     }

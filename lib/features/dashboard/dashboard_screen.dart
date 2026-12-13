@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../core/app_typography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
@@ -17,18 +19,6 @@ class DashboardScreen extends ConsumerStatefulWidget {
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   String _salesFilter = 'Today'; // 'Today', 'This Week', 'This Month'
-
-  String _getGreeting(String name) {
-    final hour = DateTime.now().hour;
-    final firstName = name.split(' ').first;
-    if (hour < 12) {
-      return 'Good Morning, $firstName 👋';
-    } else if (hour < 17) {
-      return 'Good Afternoon, $firstName 👋';
-    } else {
-      return 'Good Evening, $firstName 👋';
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,13 +44,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ordersCount++;
     }
 
-    // Add active running order totals to sales
-    for (final o in orders.values) {
-      if (o.items.isNotEmpty) {
-        totalSales += o.grandTotal;
-        ordersCount++;
-      }
-    }
+    ref.watch(ledgerProvider);
 
     // Calculate total outstanding Khata ledger balance across customers
     final totalOutstanding = customers.fold<double>(0.0, (sum, c) {
@@ -68,32 +52,56 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       return sum + (bal > 0 ? bal : 0);
     });
 
-    final now = DateTime.now();
-    final dateStr = DateFormat('EEE, d MMM y').format(now);
-    final timeStr = DateFormat('hh:mm a').format(now);
-
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 16 : 28,
-            vertical: isMobile ? 16 : 24,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 28, vertical: isMobile ? 16 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // --- TOP GREETING & HEADER ---
-              _buildTopGreeting(
-                greeting: _getGreeting(currentStaff.name),
-                dateStr: dateStr,
-                timeStr: timeStr,
-                isMobile: isMobile,
-                isDark: isDark,
-              ),
+              DashboardGreeting(name: currentStaff.name, compact: !isDesktop),
+              const SizedBox(height: 18),
 
-              const SizedBox(height: 24),
-
+              if (isDesktop) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkCard : Colors.white,
+                    border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.table_restaurant_outlined),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          '${tables.where((t) => t.status == TableState.available).length} of ${tables.length} tables available',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => widget.onNavigateToTab(2),
+                        child: Text(
+                          '${tables.where((t) => t.status == TableState.occupied).length} occupied · View orders',
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton.icon(
+                        onPressed: () => widget.onNavigateToTab(1),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.navActiveBg,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.grid_view_outlined, size: 18),
+                        label: const Text('Manage tables'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+              ],
               // --- 4 SUMMARY METRIC CARDS ---
               _buildSummaryCards(
                 totalSales: totalSales,
@@ -115,7 +123,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 _buildTableStatusCard(tables, orders, isDark),
                 const SizedBox(height: 24),
                 // Sales Overview Chart Card
-                _buildSalesOverviewCard(totalSales, isDark),
+                _buildSalesOverviewCard(invoices, isDark),
                 const SizedBox(height: 24),
                 // Recent Activity Card
                 _buildRecentActivityCard(invoices, orders, isDark),
@@ -129,7 +137,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _buildSalesOverviewCard(totalSales, isDark),
+                          _buildSalesOverviewCard(invoices, isDark),
                           const SizedBox(height: 24),
                           _buildTableStatusCard(tables, orders, isDark),
                         ],
@@ -140,7 +148,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     Expanded(
                       flex: 3,
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           _buildQuickActionsCard(isDark),
                           const SizedBox(height: 24),
@@ -158,83 +166,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  // --- 1. TOP GREETING ---
-  Widget _buildTopGreeting({
-    required String greeting,
-    required String dateStr,
-    required String timeStr,
-    required bool isMobile,
-    required bool isDark,
-  }) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                greeting,
-                style: TextStyle(
-                  fontSize: isMobile ? 22 : 26,
-                  fontWeight: FontWeight.w800,
-                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                "Here's what's happening at Mehta Restaurant today.",
-                style: TextStyle(
-                  fontSize: isMobile ? 12.5 : 14,
-                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (!isMobile)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkCard : Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isDark ? AppColors.darkBorder : AppColors.border,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.calendar_today_outlined,
-                  size: 15,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '$dateStr  •  $timeStr',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
   // --- 2. SUMMARY METRIC CARDS ---
   Widget _buildSummaryCards({
     required double totalSales,
@@ -244,69 +175,56 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required bool isDesktop,
     required bool isDark,
   }) {
-    final currencyFmt = NumberFormat('#,##0');
+    final currencyFmt = NumberFormat('#,##0.00');
 
     final cards = [
       _MetricData(
         title: 'Total Sales',
-        value: '₹ ${currencyFmt.format(totalSales)}',
-        trendText: '+12%',
-        isPositive: true,
+        value: '₹${currencyFmt.format(totalSales)}',
         icon: Icons.payments_outlined,
+        tint: isDark ? AppColors.incomeDark : AppColors.income,
         onTap: () => widget.onNavigateToTab(3), // Bills & Invoices
       ),
       _MetricData(
-        title: 'Orders',
+        title: 'Billed orders',
         value: '$ordersCount',
-        trendText: '+8%',
-        isPositive: true,
         icon: Icons.receipt_long_outlined,
+        tint: isDark ? AppColors.paymentCardDark : AppColors.paymentCard,
         onTap: () => widget.onNavigateToTab(2), // Orders
       ),
       _MetricData(
         title: 'Payments Collected',
-        value: '₹ ${currencyFmt.format(paymentsCollected)}',
-        trendText: '+10%',
-        isPositive: true,
+        value: '₹${currencyFmt.format(paymentsCollected)}',
         icon: Icons.account_balance_wallet_outlined,
+        tint: isDark ? AppColors.paymentUpiDark : AppColors.paymentUpi,
         onTap: () => widget.onNavigateToTab(6), // Reports
       ),
       _MetricData(
         title: 'Outstanding Credit',
-        value: '₹ ${currencyFmt.format(outstandingCredit)}',
-        trendText: '-3%',
-        isPositive: false,
+        value: '₹${currencyFmt.format(outstandingCredit)}',
         icon: Icons.pending_actions_outlined,
+        tint: isDark ? AppColors.expenseDark : AppColors.expense,
         onTap: () => widget.onNavigateToTab(4), // Customers / Khata
       ),
     ];
 
-    if (!isDesktop) {
-      // 2x2 Grid on Mobile and Tablet
-      return GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 1.25,
-        ),
-        itemCount: cards.length,
-        itemBuilder: (_, i) => _buildSingleMetricCard(cards[i], isDark, isCompact: true),
-      );
-    }
-
-    // 4 Columns on Desktop
-    return Row(
-      children: cards.map((card) {
-        return Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: _buildSingleMetricCard(card, isDark, isCompact: false),
+    final columns = isDesktop ? 4 : 2;
+    final gap = isDesktop ? 20.0 : 12.0;
+    return Column(
+      spacing: gap,
+      children: [
+        for (var start = 0; start < cards.length; start += columns)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: gap,
+              children: [
+                for (final card in cards.skip(start).take(columns))
+                  Expanded(child: _buildSingleMetricCard(card, isDark, isCompact: !isDesktop)),
+              ],
+            ),
           ),
-        );
-      }).toList(),
+      ],
     );
   }
 
@@ -315,96 +233,52 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       onTap: data.onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: isCompact ? 12 : 18,
-          vertical: isCompact ? 10 : 16,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 18, vertical: isCompact ? 10 : 16),
         decoration: BoxDecoration(
           color: isDark ? AppColors.darkCard : Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? AppColors.darkBorder : AppColors.border,
-          ),
+          border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
           boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
+            BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
           ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    data.title,
-                    style: TextStyle(
-                      fontSize: isCompact ? 11.5 : 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right,
-                  size: 16,
-                  color: isDark ? AppColors.darkTextSecondary : AppColors.textMuted,
-                ),
-              ],
+            Container(
+              padding: EdgeInsets.all(isCompact ? 6 : 8),
+              decoration: BoxDecoration(
+                color: data.tint.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(data.icon, color: data.tint, size: isCompact ? 16 : 19),
             ),
-            SizedBox(height: isCompact ? 4 : 8),
+            const SizedBox(height: 10),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                data.title,
+                style: TextStyle(
+                  fontSize: isCompact ? 12 : 13,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
                 data.value,
                 style: TextStyle(
-                  fontSize: isCompact ? 17 : 22,
+                  fontSize: isCompact ? 19 : 23,
                   fontWeight: FontWeight.w800,
                   color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                   letterSpacing: -0.4,
                 ),
                 maxLines: 1,
-              ),
-            ),
-            SizedBox(height: isCompact ? 4 : 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-              decoration: BoxDecoration(
-                color: data.isPositive
-                    ? AppColors.statusAvailableBg
-                    : const Color(0xFFFDEEEE),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    data.isPositive ? Icons.arrow_upward : Icons.arrow_downward,
-                    size: 11,
-                    color: data.isPositive
-                        ? AppColors.statusAvailable
-                        : AppColors.statusOccupied,
-                  ),
-                  const SizedBox(width: 3),
-                  Text(
-                    data.trendText,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.bold,
-                      color: data.isPositive
-                          ? AppColors.statusAvailable
-                          : AppColors.statusOccupied,
-                    ),
-                  ),
-                ],
               ),
             ),
           ],
@@ -414,46 +288,65 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   // --- 3. SALES OVERVIEW CHART CARD ---
-  Widget _buildSalesOverviewCard(double totalSales, bool isDark) {
+  Widget _buildSalesOverviewCard(List<Invoice> invoices, bool isDark) {
+    final now = DateTime.now();
+    final daily = _salesFilter == 'Today';
+    final weekly = _salesFilter == 'This Week';
+    final start = DateTime(
+      now.year,
+      now.month,
+      daily
+          ? now.day
+          : weekly
+          ? now.day - now.weekday + 1
+          : 1,
+    );
+    final labels = daily
+        ? ['00h', '04h', '08h', '12h', '16h', '20h']
+        : weekly
+        ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+        : ['1–7', '8–14', '15–21', '22–28', if (DateTime(now.year, now.month + 1, 0).day > 28) '29+'];
+    final sales = List<double>.filled(labels.length, 0);
+    for (final invoice in invoices) {
+      final date = invoice.issuedAt.toLocal();
+      if (invoice.isVoided || date.isBefore(start) || date.isAfter(now)) continue;
+      final index = daily
+          ? date.hour ~/ 4
+          : weekly
+          ? date.weekday - 1
+          : (date.day - 1) ~/ 7;
+      sales[index] += invoice.grandTotal;
+    }
+    final peak = sales.reduce((a, b) => a > b ? a : b);
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkCard : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.border,
-        ),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               Text(
                 'Sales Overview',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                  letterSpacing: -0.3,
-                ),
+                style: AppTypography.section.copyWith(color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isDark ? AppColors.darkBorder : AppColors.border,
-                  ),
+                  border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
                 ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
@@ -488,14 +381,44 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const SizedBox(height: 20),
           SizedBox(
             height: 190,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _SalesChartPainter(
-                isDark: isDark,
-                lineColor: AppColors.primary,
-                gradientColor: AppColors.primary.withValues(alpha: 0.15),
-              ),
-            ),
+            child: peak == 0
+                ? const Center(child: Text('No billed sales in this period'))
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < sales.length; i++)
+                        Expanded(
+                          child: Tooltip(
+                            message: '${labels[i]} • ₹${sales[i].toStringAsFixed(2)}',
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    NumberFormat.compact(locale: 'en_IN').format(sales[i]),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Container(
+                                  height: 132 * sales[i] / peak,
+                                  width: 22,
+                                  decoration: BoxDecoration(
+                                    color: sales[i] == peak
+                                        ? AppColors.dynamicPrimary(context)
+                                        : AppColors.bronzeGold,
+                                    borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                FittedBox(child: Text(labels[i], style: const TextStyle(fontSize: 11))),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
           ),
         ],
       ),
@@ -503,25 +426,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   // --- 4. TABLE STATUS OVERVIEW CARD ---
-  Widget _buildTableStatusCard(
-    List<RestaurantTable> tables,
-    Map<String, Order> orders,
-    bool isDark,
-  ) {
+  Widget _buildTableStatusCard(List<RestaurantTable> tables, Map<String, Order> orders, bool isDark) {
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkCard : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.border,
-        ),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
         ],
       ),
       child: Column(
@@ -536,13 +449,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Table Status',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                          letterSpacing: -0.3,
+                      Flexible(
+                        child: Text(
+                          'Table Status',
+                          style: AppTypography.section.copyWith(color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -582,7 +492,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const SizedBox(height: 18),
           LayoutBuilder(
             builder: (context, constraints) {
-              final crossAxisCount = constraints.maxWidth > 600 ? 5 : 3;
+              final crossAxisCount = (constraints.maxWidth / 108).floor().clamp(2, 5);
               return GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -591,7 +501,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   crossAxisCount: crossAxisCount,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
-                  childAspectRatio: 1.25,
+                  mainAxisExtent: 86,
                 ),
                 itemBuilder: (context, index) {
                   final table = tables[index];
@@ -658,11 +568,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     return InkWell(
       onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => OrderScreen(tableNumber: table.tableNumber),
-          ),
-        );
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => OrderScreen(tableNumber: table.tableNumber)));
       },
       borderRadius: BorderRadius.circular(12),
       child: Container(
@@ -670,21 +577,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         decoration: BoxDecoration(
           color: isDark ? AppColors.darkSurface : statusBg,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: statusColor.withValues(alpha: 0.35),
-            width: 1.2,
-          ),
+          border: Border.all(color: statusColor.withValues(alpha: 0.35), width: 1.2),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
               table.tableNumber,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: statusColor,
-              ),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: statusColor),
             ),
             const SizedBox(height: 3),
             Text(
@@ -699,12 +599,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             if (table.status == TableState.occupied && order != null)
               Text(
-                '₹${order.grandTotal.toStringAsFixed(0)}',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: statusColor,
-                ),
+                '₹${order.grandTotal.toStringAsFixed(2)}',
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
               ),
           ],
         ),
@@ -718,25 +614,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       (
         title: 'New Order',
         icon: Icons.add_circle_outline,
-        color: AppColors.primary,
+        color: AppColors.dynamicPrimary(context),
         onTap: () => widget.onNavigateToTab(1), // Tables / Orders
       ),
       (
         title: 'Open Tables',
         icon: Icons.table_restaurant_outlined,
-        color: const Color(0xFF0284C7),
+        color: isDark ? AppColors.paymentCardDark : AppColors.paymentCard,
         onTap: () => widget.onNavigateToTab(1), // Tables
       ),
       (
         title: 'Add Customer',
         icon: Icons.person_add_outlined,
-        color: const Color(0xFF10B981),
+        color: isDark ? AppColors.incomeDark : AppColors.income,
         onTap: () => widget.onNavigateToTab(4), // Customers
       ),
       (
         title: 'Bills & Invoices',
         icon: Icons.receipt_long_outlined,
-        color: const Color(0xFF8B5CF6),
+        color: isDark ? AppColors.paymentBankDark : AppColors.paymentBank,
         onTap: () => widget.onNavigateToTab(3), // Bills & Invoices
       ),
     ];
@@ -746,15 +642,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkCard : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.border,
-        ),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
         ],
       ),
       child: Column(
@@ -762,12 +652,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         children: [
           Text(
             'Quick Actions',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-              letterSpacing: -0.3,
-            ),
+            style: AppTypography.section.copyWith(color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
           ),
           const SizedBox(height: 16),
           ...actions.map((act) {
@@ -781,9 +666,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   decoration: BoxDecoration(
                     color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isDark ? AppColors.darkBorder : AppColors.border,
-                    ),
+                    border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
                   ),
                   child: Row(
                     children: [
@@ -828,25 +711,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       (
         title: 'New Order',
         icon: Icons.add_circle_outline,
-        color: AppColors.primary,
+        color: AppColors.dynamicPrimary(context),
         onTap: () => widget.onNavigateToTab(1),
       ),
       (
         title: 'Tables',
         icon: Icons.table_restaurant_outlined,
-        color: const Color(0xFF0284C7),
+        color: isDark ? AppColors.paymentCardDark : AppColors.paymentCard,
         onTap: () => widget.onNavigateToTab(1),
       ),
       (
         title: 'Customers',
         icon: Icons.people_outline,
-        color: const Color(0xFF10B981),
+        color: isDark ? AppColors.incomeDark : AppColors.income,
         onTap: () => widget.onNavigateToTab(4),
       ),
       (
         title: 'Bills',
         icon: Icons.receipt_long_outlined,
-        color: const Color(0xFF8B5CF6),
+        color: isDark ? AppColors.paymentBankDark : AppColors.paymentBank,
         onTap: () => widget.onNavigateToTab(3),
       ),
     ];
@@ -871,7 +754,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             crossAxisCount: 2,
             crossAxisSpacing: 10,
             mainAxisSpacing: 10,
-            childAspectRatio: 2.2,
+            mainAxisExtent: 64,
           ),
           itemBuilder: (context, i) {
             final act = actions[i];
@@ -883,9 +766,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkCard : Colors.white,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isDark ? AppColors.darkBorder : AppColors.border,
-                  ),
+                  border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
                 ),
                 child: Row(
                   children: [
@@ -919,18 +800,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   // --- 7. RECENT ACTIVITY CARD ---
-  Widget _buildRecentActivityCard(
-    List<Invoice> invoices,
-    Map<String, Order> orders,
-    bool isDark,
-  ) {
+  Widget _buildRecentActivityCard(List<Invoice> invoices, Map<String, Order> orders, bool isDark) {
     // Generate real activity rows from invoices and orders
     final List<_ActivityItem> activities = [];
 
     for (final inv in invoices.take(4)) {
       activities.add(
         _ActivityItem(
-          title: 'Payment received - ₹${inv.grandTotal.toStringAsFixed(0)} (${inv.upiPaid > 0 ? "UPI" : "Cash"})',
+          title: inv.isVoided
+              ? 'Voided ${inv.invoiceNumber}'
+              : 'Billed ₹${inv.grandTotal.toStringAsFixed(2)} • Paid ₹${inv.totalPaid.toStringAsFixed(2)}',
           timeStr: DateFormat('hh:mm a').format(inv.issuedAt),
           dotColor: AppColors.statusAvailable,
         ),
@@ -943,26 +822,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           _ActivityItem(
             title: 'New order active - Table ${entry.key}',
             timeStr: DateFormat('hh:mm a').format(DateTime.now()),
-            dotColor: const Color(0xFF0284C7),
+            dotColor: isDark ? AppColors.paymentCardDark : AppColors.paymentCard,
           ),
         );
       }
-    }
-
-    // Default sample events if restaurant is freshly initialized
-    if (activities.isEmpty) {
-      activities.addAll([
-        _ActivityItem(
-          title: 'Floor opened for service - All tables active',
-          timeStr: '09:00 AM',
-          dotColor: AppColors.statusAvailable,
-        ),
-        _ActivityItem(
-          title: 'Supabase cloud synchronization connected',
-          timeStr: '09:05 AM',
-          dotColor: const Color(0xFF0284C7),
-        ),
-      ]);
     }
 
     return Container(
@@ -970,15 +833,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkCard : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.border,
-        ),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
         ],
       ),
       child: Column(
@@ -986,14 +843,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         children: [
           Text(
             'Recent Activity',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-              letterSpacing: -0.3,
-            ),
+            style: AppTypography.section.copyWith(color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
           ),
           const SizedBox(height: 16),
+          if (activities.isEmpty) const Text('No recent orders or invoices.'),
           ...activities.take(5).map((act) {
             return Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -1003,10 +856,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Container(
                     width: 8,
                     height: 8,
-                    decoration: BoxDecoration(
-                      color: act.dotColor,
-                      shape: BoxShape.circle,
-                    ),
+                    decoration: BoxDecoration(color: act.dotColor, shape: BoxShape.circle),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1041,18 +891,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 }
 
 class _MetricData {
+  final Color tint;
   final String title;
   final String value;
-  final String trendText;
-  final bool isPositive;
   final IconData icon;
   final VoidCallback onTap;
 
   _MetricData({
+    required this.tint,
     required this.title,
     required this.value,
-    required this.trendText,
-    required this.isPositive,
     required this.icon,
     required this.onTap,
   });
@@ -1063,183 +911,37 @@ class _ActivityItem {
   final String timeStr;
   final Color dotColor;
 
-  _ActivityItem({
-    required this.title,
-    required this.timeStr,
-    required this.dotColor,
-  });
+  _ActivityItem({required this.title, required this.timeStr, required this.dotColor});
 }
 
-// Custom Spline / Area Chart Painter for smooth rendering matching reference
-class _SalesChartPainter extends CustomPainter {
-  final bool isDark;
-  final Color lineColor;
-  final Color gradientColor;
+class DashboardGreeting extends StatelessWidget {
+  final String name;
+  final bool compact;
 
-  _SalesChartPainter({
-    required this.isDark,
-    required this.lineColor,
-    required this.gradientColor,
-  });
+  const DashboardGreeting({super.key, required this.name, required this.compact});
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = (isDark ? AppColors.darkBorder : AppColors.border).withValues(alpha: 0.6)
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-
-    final textStyle = TextStyle(
-      color: isDark ? AppColors.darkTextSecondary : AppColors.textMuted,
-      fontSize: 10,
-      fontWeight: FontWeight.w500,
-    );
-
-    // Draw horizontal grid lines & Y labels (0, 5K, 10K, 15K)
-    final yLabels = ['15K', '10K', '5K', '0'];
-    final double bottomOffset = 25.0;
-    final double leftOffset = 30.0;
-    final chartHeight = size.height - bottomOffset;
-    final chartWidth = size.width - leftOffset;
-
-    for (int i = 0; i < 4; i++) {
-      final y = (chartHeight / 3) * i;
-      canvas.drawLine(Offset(leftOffset, y), Offset(size.width, y), gridPaint);
-
-      final textSpan = TextSpan(text: yLabels[i], style: textStyle);
-      final textPainter = TextPainter(
-        text: textSpan,
-        textDirection: TextDirection.ltr,
-      )..layout();
-      textPainter.paint(canvas, Offset(0, y - 6));
-    }
-
-    // Normalized points representing hourly sales flow matching the visual curve in the reference
-    final points = [
-      0.15, // 8 AM
-      0.35, // 10 AM
-      0.28, // 12 PM
-      0.65, // 2 PM (Peak lunch)
-      0.45, // 4 PM
-      0.55, // 6 PM
-      0.82, // 8 PM (Dinner peak)
-      0.40, // 10 PM
-    ];
-
-    final xLabels = ['8 AM', '10 AM', '12 PM', '2 PM', '4 PM', '6 PM', '8 PM', '10 PM'];
-
-    final path = Path();
-    final fillPath = Path();
-
-    final stepX = chartWidth / (points.length - 1);
-
-    for (int i = 0; i < points.length; i++) {
-      final x = leftOffset + (i * stepX);
-      final y = chartHeight - (points[i] * chartHeight);
-
-      if (i == 0) {
-        path.moveTo(x, y);
-        fillPath.moveTo(x, chartHeight);
-        fillPath.lineTo(x, y);
-      } else {
-        final prevX = leftOffset + ((i - 1) * stepX);
-        final prevY = chartHeight - (points[i - 1] * chartHeight);
-        final controlX1 = prevX + (stepX / 2);
-        final controlY1 = prevY;
-        final controlX2 = prevX + (stepX / 2);
-        final controlY2 = y;
-
-        path.cubicTo(controlX1, controlY1, controlX2, controlY2, x, y);
-        fillPath.cubicTo(controlX1, controlY1, controlX2, controlY2, x, y);
-      }
-
-      // Draw X label
-      final textSpan = TextSpan(text: xLabels[i], style: textStyle);
-      final textPainter = TextPainter(
-        text: textSpan,
-        textDirection: TextDirection.ltr,
-      )..layout();
-      textPainter.paint(canvas, Offset(x - (textPainter.width / 2), chartHeight + 8));
-    }
-
-    fillPath.lineTo(leftOffset + chartWidth, chartHeight);
-    fillPath.close();
-
-    // Fill gradient
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          lineColor.withValues(alpha: 0.25),
-          lineColor.withValues(alpha: 0.02),
-        ],
-      ).createShader(Rect.fromLTWH(leftOffset, 0, chartWidth, chartHeight))
-      ..style = PaintingStyle.fill;
-
-    canvas.drawPath(fillPath, fillPaint);
-
-    // Stroke line
-    final linePaint = Paint()
-      ..color = lineColor
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    canvas.drawPath(path, linePaint);
-
-    // Highlight Tooltip on Peak Point (2 PM lunch) matching reference
-    final peakIndex = 3;
-    final peakX = leftOffset + (peakIndex * stepX);
-    final peakY = chartHeight - (points[peakIndex] * chartHeight);
-
-    final dotPaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.fill;
-    final dotBorderPaint = Paint()
-      ..color = lineColor
-      ..strokeWidth = 3
-      ..style = PaintingStyle.stroke;
-
-    canvas.drawCircle(Offset(peakX, peakY), 5, dotPaint);
-    canvas.drawCircle(Offset(peakX, peakY), 5, dotBorderPaint);
-
-    // Tooltip Bubble: "₹ 4,820"
-    const tooltipText = '₹ 4,820';
-    const tooltipSpan = TextSpan(
-      text: tooltipText,
-      style: TextStyle(
-        color: Colors.white,
-        fontSize: 10,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-    final tooltipPainter = TextPainter(
-      text: tooltipSpan,
-      textDirection: TextDirection.ltr,
-    )..layout();
-
-    final bubbleWidth = tooltipPainter.width + 14;
-    final bubbleHeight = tooltipPainter.height + 8;
-    final bubbleRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset(peakX, peakY - 18),
-        width: bubbleWidth,
-        height: bubbleHeight,
-      ),
-      const Radius.circular(6),
-    );
-
-    final bubblePaint = Paint()..color = const Color(0xFF1E2024);
-    canvas.drawRRect(bubbleRect, bubblePaint);
-    tooltipPainter.paint(
-      canvas,
-      Offset(peakX - (tooltipPainter.width / 2), peakY - 18 - (tooltipPainter.height / 2)),
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final first = name.trim().split(' ').first;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          first.isEmpty ? 'Welcome' : 'Welcome, $first',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.page(compact).copyWith(color: dark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          DateFormat('EEEE, d MMMM y').format(DateTime.now()),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13, color: dark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+        ),
+      ],
     );
   }
-
-  @override
-  bool shouldRepaint(covariant _SalesChartPainter oldDelegate) =>
-      oldDelegate.isDark != isDark || oldDelegate.lineColor != lineColor;
 }

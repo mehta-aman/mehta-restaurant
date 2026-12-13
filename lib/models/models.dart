@@ -108,6 +108,7 @@ class MenuItem {
   final String sku;
   final double price;
   final String category;
+  final bool soldByWeight;
   final bool isPackaged;
   final bool isVeg;
   final bool isAvailable;
@@ -122,6 +123,7 @@ class MenuItem {
     required this.sku,
     required this.price,
     required this.category,
+    this.soldByWeight = false,
     this.isPackaged = false,
     this.isVeg = true,
     this.isAvailable = true,
@@ -131,7 +133,9 @@ class MenuItem {
     this.imageUrl,
   });
 
-  bool get isStockTracked => isPackaged || stockQuantity >= 0;
+  String get priceLabel => '₹${price.toStringAsFixed(price % 1 == 0 ? 0 : 2)}${soldByWeight ? '/kg' : ''}';
+
+  bool get isStockTracked => !soldByWeight && (isPackaged || stockQuantity >= 0);
   bool get isOutOfStock => isStockTracked && stockQuantity == 0;
   bool get isLowStock => isStockTracked && stockQuantity > 0 && stockQuantity <= lowStockThreshold;
 
@@ -140,6 +144,7 @@ class MenuItem {
     String? sku,
     double? price,
     String? category,
+    bool? soldByWeight,
     bool? isPackaged,
     bool? isVeg,
     bool? isAvailable,
@@ -154,6 +159,7 @@ class MenuItem {
       sku: sku ?? this.sku,
       price: price ?? this.price,
       category: category ?? this.category,
+      soldByWeight: soldByWeight ?? this.soldByWeight,
       isPackaged: isPackaged ?? this.isPackaged,
       isVeg: isVeg ?? this.isVeg,
       isAvailable: isAvailable ?? this.isAvailable,
@@ -165,11 +171,46 @@ class MenuItem {
   }
 }
 
+/// One weighed portion. Quantity counts identical portions, never grams.
+class WeighedPortion {
+  final int grams;
+  final int paisePerKg;
+
+  const WeighedPortion._(this.grams, this.paisePerKg);
+
+  // Round once to the nearest paise, including half-paise ties.
+  int get paise => (grams * paisePerKg + 500) ~/ 1000;
+  String get label => '$grams g @ ₹${(paisePerKg / 100).toStringAsFixed(2)}/kg';
+
+  static WeighedPortion? parse(String weight, String rate, {bool kilograms = false}) {
+    // Parse decimal strings directly so no binary rounding enters the calculation.
+    int? units(String input, int precision) {
+      final value = input.trim();
+      if (!RegExp(r'^([0-9]+([.][0-9]*)?|[.][0-9]+)$').hasMatch(value)) return null;
+      final parts = value.split('.');
+      final fraction = parts.length == 2 ? parts.last.replaceFirst(RegExp(r'0+$'), '') : '';
+      if (fraction.length > precision) return null;
+      return int.tryParse(parts.first + fraction.padRight(precision, '0'));
+    }
+
+    final grams = units(weight, kilograms ? 3 : 0);
+    final ratePaise = units(rate, 2);
+    if (grams == null || ratePaise == null || grams < 1 || ratePaise < 1 ||
+        ratePaise >= 10000000000 || grams > 9999999999999 ~/ ratePaise) {
+      return null;
+    }
+    final portion = WeighedPortion._(grams, ratePaise);
+    if (portion.paise < 1 || portion.paise >= 10000000000) return null;
+    return portion;
+  }
+}
+
 class OrderItem {
   final String id;
   final String menuItemId;
   final String name;
   final double unitPrice;
+  final WeighedPortion? portion;
   int quantity;
   final String? notes;
   KotState kotStatus;
@@ -179,6 +220,7 @@ class OrderItem {
     required this.menuItemId,
     required this.name,
     required this.unitPrice,
+    this.portion,
     this.quantity = 1,
     this.notes,
     this.kotStatus = KotState.newTicket,
@@ -192,6 +234,7 @@ class OrderItem {
       menuItemId: menuItemId,
       name: name,
       unitPrice: unitPrice,
+      portion: portion,
       quantity: quantity ?? this.quantity,
       notes: notes,
       kotStatus: kotStatus ?? this.kotStatus,
@@ -227,10 +270,11 @@ class Order {
   }) : createdAt = createdAt ?? DateTime.now();
 
   double get subtotal => items.fold(0.0, (sum, item) => sum + item.totalPrice);
-  double get taxAmount => (subtotal + packagingCharge - discount) * (taxRate / 100.0);
-  double get grandTotal => (subtotal + packagingCharge - discount) + (taxAmount > 0 ? taxAmount : 0);
+  double get taxAmount => ((subtotal + packagingCharge - discount) * taxRate).round() / 100;
+  double get grandTotal => ((subtotal + packagingCharge - discount + (taxAmount > 0 ? taxAmount : 0)) * 100).round() / 100;
 
   Order copyWith({
+    String? tableNumber,
     List<OrderItem>? items,
     double? discount,
     double? packagingCharge,
@@ -242,7 +286,7 @@ class Order {
     return Order(
       id: id,
       orderNumber: orderNumber,
-      tableNumber: tableNumber,
+      tableNumber: tableNumber ?? this.tableNumber,
       items: items ?? this.items,
       discount: discount ?? this.discount,
       packagingCharge: packagingCharge ?? this.packagingCharge,
@@ -429,12 +473,14 @@ class Invoice {
   }) : issuedAt = issuedAt ?? DateTime.now();
 
   Invoice copyWith({
+    String? invoiceNumber,
+    DateTime? issuedAt,
     bool? isVoided,
     String? voidReason,
   }) {
     return Invoice(
       id: id,
-      invoiceNumber: invoiceNumber,
+      invoiceNumber: invoiceNumber ?? this.invoiceNumber,
       tableNumber: tableNumber,
       customerName: customerName,
       customerPhone: customerPhone,
@@ -445,7 +491,7 @@ class Invoice {
       cashPaid: cashPaid,
       upiPaid: upiPaid,
       creditAmount: creditAmount,
-      issuedAt: issuedAt,
+      issuedAt: issuedAt ?? this.issuedAt,
       splits: splits,
       splitSummary: splitSummary,
       isVoided: isVoided ?? this.isVoided,
@@ -481,7 +527,7 @@ class RestaurantSettings {
   RestaurantSettings({
     this.id = '',
     this.restaurantName = 'Mehta Restaurant',
-    this.tagline = 'Pure Veg Restaurant & Sweets',
+    this.tagline = 'Since 1955 • Pure Veg Restaurant & Sweets',
     this.address = 'Main Road, Station Road Market',
     this.phone = '+91 98290 12345',
     this.email = '',
@@ -560,12 +606,28 @@ enum StaffRole {
   kitchen,
 }
 
+enum StaffPayType { monthly, daily, hourly }
+
+enum AttendanceStatus { present, halfDay, absent, paidLeave, weekOff }
+
+enum PayrollAdjustmentType { advance, deduction, bonus }
+
+enum PayrollPaymentMode { cash, upi, bank }
+
+enum PayrollRunStatus { draft, paid }
+
 class StaffMember {
   final String id;
   final String name;
   final StaffRole role;
   final String pin; // 4 digits
   final String avatarIcon;
+  final StaffPayType payType;
+  final double baseSalary;
+  final double overtimeHourlyRate;
+  final String phone;
+  final bool isActive;
+  final DateTime? joinedAt;
 
   const StaffMember({
     required this.id,
@@ -573,6 +635,12 @@ class StaffMember {
     required this.role,
     required this.pin,
     this.avatarIcon = '👤',
+    this.payType = StaffPayType.monthly,
+    this.baseSalary = 0.0,
+    this.overtimeHourlyRate = 0.0,
+    this.phone = '',
+    this.isActive = true,
+    this.joinedAt,
   });
 
   String get roleDisplayName {
@@ -590,9 +658,445 @@ class StaffMember {
     }
   }
 
+  String get payTypeLabel {
+    switch (payType) {
+      case StaffPayType.monthly:
+        return 'Monthly';
+      case StaffPayType.daily:
+        return 'Daily';
+      case StaffPayType.hourly:
+        return 'Hourly';
+    }
+  }
+
+  String get payCycleUnit {
+    switch (payType) {
+      case StaffPayType.monthly:
+        return '/mo';
+      case StaffPayType.daily:
+        return '/day';
+      case StaffPayType.hourly:
+        return '/hr';
+    }
+  }
+
   bool get canEditMenu => role == StaffRole.owner || role == StaffRole.manager;
   bool get canManageSettings => role == StaffRole.owner || role == StaffRole.manager;
+  bool get canManagePayroll => role == StaffRole.owner || role == StaffRole.manager;
   bool get canManageAccounts => role == StaffRole.owner || role == StaffRole.manager || role == StaffRole.cashier;
   bool get canBill => role != StaffRole.kitchen;
   bool get canTakeOrders => true;
+
+  StaffMember copyWith({
+    String? id,
+    String? name,
+    StaffRole? role,
+    String? pin,
+    String? avatarIcon,
+    StaffPayType? payType,
+    double? baseSalary,
+    double? overtimeHourlyRate,
+    String? phone,
+    bool? isActive,
+    DateTime? joinedAt,
+  }) {
+    return StaffMember(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      role: role ?? this.role,
+      pin: pin ?? this.pin,
+      avatarIcon: avatarIcon ?? this.avatarIcon,
+      payType: payType ?? this.payType,
+      baseSalary: baseSalary ?? this.baseSalary,
+      overtimeHourlyRate: overtimeHourlyRate ?? this.overtimeHourlyRate,
+      phone: phone ?? this.phone,
+      isActive: isActive ?? this.isActive,
+      joinedAt: joinedAt ?? this.joinedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'role': role.name,
+      'pin': pin,
+      'avatarIcon': avatarIcon,
+      'payType': payType.name,
+      'baseSalary': baseSalary,
+      'overtimeHourlyRate': overtimeHourlyRate,
+      'phone': phone,
+      'isActive': isActive,
+      'joinedAt': joinedAt?.toIso8601String(),
+    };
+  }
+
+  factory StaffMember.fromJson(Map<String, dynamic> json) {
+    final roleStr = json['role']?.toString() ?? 'waiter';
+    final payTypeStr = json['payType']?.toString() ?? json['pay_type']?.toString() ?? 'monthly';
+    return StaffMember(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? json['full_name']?.toString() ?? 'Staff Member',
+      role: StaffRole.values.firstWhere((r) => r.name == roleStr, orElse: () => StaffRole.waiter),
+      pin: json['pin']?.toString() ?? '',
+      avatarIcon: json['avatarIcon']?.toString() ?? json['avatar_icon']?.toString() ?? '👤',
+      payType: StaffPayType.values.firstWhere((p) => p.name == payTypeStr, orElse: () => StaffPayType.monthly),
+      baseSalary: ((json['baseSalary'] ?? json['base_salary'] ?? 0) as num).toDouble(),
+      overtimeHourlyRate: ((json['overtimeHourlyRate'] ?? json['overtime_hourly_rate'] ?? 0) as num).toDouble(),
+      phone: json['phone']?.toString() ?? '',
+      isActive: (json['isActive'] ?? json['is_active'] ?? true) as bool,
+      joinedAt: json['joinedAt'] != null
+          ? DateTime.tryParse(json['joinedAt'].toString())
+          : (json['joined_at'] != null ? DateTime.tryParse(json['joined_at'].toString()) : null),
+    );
+  }
+}
+
+class StaffAttendanceRecord {
+  final String id;
+  final String staffId;
+  final String dateKey; // YYYY-MM-DD
+  final AttendanceStatus status;
+  final String shiftName; // 'Full Shift', 'Morning', 'Evening'
+  final double hoursWorked;
+  final double overtimeHours;
+  final String? notes;
+  final String? markedBy;
+
+  const StaffAttendanceRecord({
+    required this.id,
+    required this.staffId,
+    required this.dateKey,
+    required this.status,
+    this.shiftName = 'Full Shift',
+    this.hoursWorked = 10.0,
+    this.overtimeHours = 0.0,
+    this.notes,
+    this.markedBy,
+  });
+
+  String get periodMonth => dateKey.length >= 7 ? dateKey.substring(0, 7) : '';
+
+  StaffAttendanceRecord copyWith({
+    AttendanceStatus? status,
+    String? shiftName,
+    double? hoursWorked,
+    double? overtimeHours,
+    String? notes,
+    String? markedBy,
+  }) {
+    return StaffAttendanceRecord(
+      id: id,
+      staffId: staffId,
+      dateKey: dateKey,
+      status: status ?? this.status,
+      shiftName: shiftName ?? this.shiftName,
+      hoursWorked: hoursWorked ?? this.hoursWorked,
+      overtimeHours: overtimeHours ?? this.overtimeHours,
+      notes: notes ?? this.notes,
+      markedBy: markedBy ?? this.markedBy,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'staffId': staffId,
+      'dateKey': dateKey,
+      'status': status.name,
+      'shiftName': shiftName,
+      'hoursWorked': hoursWorked,
+      'overtimeHours': overtimeHours,
+      'notes': notes,
+      'markedBy': markedBy,
+    };
+  }
+
+  factory StaffAttendanceRecord.fromJson(Map<String, dynamic> json) {
+    final statusStr = json['status']?.toString() ?? 'present';
+    return StaffAttendanceRecord(
+      id: json['id']?.toString() ?? '',
+      staffId: json['staffId']?.toString() ?? json['staff_id']?.toString() ?? '',
+      dateKey: json['dateKey']?.toString() ?? json['attendance_date']?.toString() ?? '',
+      status: AttendanceStatus.values.firstWhere((e) => e.name == statusStr, orElse: () => AttendanceStatus.present),
+      shiftName: json['shiftName']?.toString() ?? json['shift_name']?.toString() ?? 'Full Shift',
+      hoursWorked: ((json['hoursWorked'] ?? json['hours_worked'] ?? 10.0) as num).toDouble(),
+      overtimeHours: ((json['overtimeHours'] ?? json['overtime_hours'] ?? 0.0) as num).toDouble(),
+      notes: json['notes']?.toString(),
+      markedBy: json['markedBy']?.toString() ?? json['marked_by']?.toString(),
+    );
+  }
+}
+
+class StaffAdjustment {
+  final String id;
+  final String staffId;
+  final PayrollAdjustmentType type;
+  final double amount;
+  final DateTime date;
+  final String reason;
+  final PayrollPaymentMode paymentMode;
+  final bool isSettled;
+  final String? settledInPayrollId;
+
+  const StaffAdjustment({
+    required this.id,
+    required this.staffId,
+    required this.type,
+    required this.amount,
+    required this.date,
+    required this.reason,
+    this.paymentMode = PayrollPaymentMode.cash,
+    this.isSettled = false,
+    this.settledInPayrollId,
+  });
+
+  String get periodMonth {
+    final m = date.month.toString().padLeft(2, '0');
+    return '${date.year}-$m';
+  }
+
+  StaffAdjustment copyWith({
+    PayrollAdjustmentType? type,
+    double? amount,
+    DateTime? date,
+    String? reason,
+    PayrollPaymentMode? paymentMode,
+    bool? isSettled,
+    String? settledInPayrollId,
+    bool clearSettledInPayrollId = false,
+  }) {
+    return StaffAdjustment(
+      id: id,
+      staffId: staffId,
+      type: type ?? this.type,
+      amount: amount ?? this.amount,
+      date: date ?? this.date,
+      reason: reason ?? this.reason,
+      paymentMode: paymentMode ?? this.paymentMode,
+      isSettled: isSettled ?? this.isSettled,
+      settledInPayrollId: clearSettledInPayrollId ? null : (settledInPayrollId ?? this.settledInPayrollId),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'staffId': staffId,
+      'type': type.name,
+      'amount': amount,
+      'date': date.toIso8601String(),
+      'reason': reason,
+      'paymentMode': paymentMode.name,
+      'isSettled': isSettled,
+      'settledInPayrollId': settledInPayrollId,
+    };
+  }
+
+  factory StaffAdjustment.fromJson(Map<String, dynamic> json) {
+    final typeStr = json['type']?.toString() ?? json['adjustment_type']?.toString() ?? 'advance';
+    final modeStr = json['paymentMode']?.toString() ?? json['payment_mode']?.toString() ?? 'cash';
+    return StaffAdjustment(
+      id: json['id']?.toString() ?? '',
+      staffId: json['staffId']?.toString() ?? json['staff_id']?.toString() ?? '',
+      type: PayrollAdjustmentType.values.firstWhere((e) => e.name == typeStr, orElse: () => PayrollAdjustmentType.advance),
+      amount: ((json['amount'] ?? 0) as num).toDouble(),
+      date: DateTime.tryParse(json['date']?.toString() ?? json['adjustment_date']?.toString() ?? '') ?? DateTime.now(),
+      reason: json['reason']?.toString() ?? '',
+      paymentMode: PayrollPaymentMode.values.firstWhere((e) => e.name == modeStr, orElse: () => PayrollPaymentMode.cash),
+      isSettled: (json['isSettled'] ?? json['is_settled'] ?? false) as bool,
+      settledInPayrollId: json['settledInPayrollId']?.toString() ?? json['settled_in_payroll_id']?.toString(),
+    );
+  }
+}
+
+class StaffPayrollEntry {
+  final String id;
+  final String staffId;
+  final String staffName;
+  final StaffRole staffRole;
+  final String periodMonth; // YYYY-MM
+  final StaffPayType payType;
+  final double baseSalary;
+  final int totalDaysInPeriod;
+  final int presentDays;
+  final int halfDays;
+  final int absentDays;
+  final int paidLeaveDays;
+  final int weekOffDays;
+  final int unmarkedDays;
+  final double totalHoursWorked;
+  final double overtimeHours;
+  final double earnedBasePay;
+  final double overtimePay;
+  final double bonusAmount;
+  final double grossPay;
+  final double advanceRecovery;
+  final double deductionAmount;
+  final double netPay;
+  final double carryForwardAdvance;
+  double get unappliedDeductions => deductionAmount > grossPay
+      ? ((deductionAmount - grossPay) * 100).round() / 100
+      : 0.0;
+  final PayrollRunStatus status;
+  final PayrollPaymentMode paymentMode;
+  final DateTime? paidAt;
+  final String? paidBy;
+  final String? transactionRef;
+  final String? notes;
+
+  const StaffPayrollEntry({
+    required this.id,
+    required this.staffId,
+    required this.staffName,
+    required this.staffRole,
+    required this.periodMonth,
+    required this.payType,
+    required this.baseSalary,
+    required this.totalDaysInPeriod,
+    required this.presentDays,
+    required this.halfDays,
+    required this.absentDays,
+    required this.paidLeaveDays,
+    required this.weekOffDays,
+    this.unmarkedDays = 0,
+    this.totalHoursWorked = 0.0,
+    required this.overtimeHours,
+    required this.earnedBasePay,
+    required this.overtimePay,
+    required this.bonusAmount,
+    required this.grossPay,
+    required this.advanceRecovery,
+    required this.deductionAmount,
+    required this.netPay,
+    this.carryForwardAdvance = 0.0,
+    this.status = PayrollRunStatus.draft,
+    this.paymentMode = PayrollPaymentMode.cash,
+    this.paidAt,
+    this.paidBy,
+    this.transactionRef,
+    this.notes,
+  });
+
+  double get payableDays => presentDays + paidLeaveDays + weekOffDays + (halfDays * 0.5);
+
+  StaffPayrollEntry copyWith({
+    PayrollRunStatus? status,
+    PayrollPaymentMode? paymentMode,
+    DateTime? paidAt,
+    bool clearPaidAt = false,
+    String? paidBy,
+    String? transactionRef,
+    String? notes,
+  }) {
+    return StaffPayrollEntry(
+      id: id,
+      staffId: staffId,
+      staffName: staffName,
+      staffRole: staffRole,
+      periodMonth: periodMonth,
+      payType: payType,
+      baseSalary: baseSalary,
+      totalDaysInPeriod: totalDaysInPeriod,
+      presentDays: presentDays,
+      halfDays: halfDays,
+      absentDays: absentDays,
+      paidLeaveDays: paidLeaveDays,
+      weekOffDays: weekOffDays,
+      unmarkedDays: unmarkedDays,
+      totalHoursWorked: totalHoursWorked,
+      overtimeHours: overtimeHours,
+      earnedBasePay: earnedBasePay,
+      overtimePay: overtimePay,
+      bonusAmount: bonusAmount,
+      grossPay: grossPay,
+      advanceRecovery: advanceRecovery,
+      deductionAmount: deductionAmount,
+      netPay: netPay,
+      carryForwardAdvance: carryForwardAdvance,
+      status: status ?? this.status,
+      paymentMode: paymentMode ?? this.paymentMode,
+      paidAt: clearPaidAt ? null : (paidAt ?? this.paidAt),
+      paidBy: paidBy ?? this.paidBy,
+      transactionRef: transactionRef ?? this.transactionRef,
+      notes: notes ?? this.notes,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'staffId': staffId,
+      'staffName': staffName,
+      'staffRole': staffRole.name,
+      'periodMonth': periodMonth,
+      'payType': payType.name,
+      'baseSalary': baseSalary,
+      'totalDaysInPeriod': totalDaysInPeriod,
+      'presentDays': presentDays,
+      'halfDays': halfDays,
+      'absentDays': absentDays,
+      'paidLeaveDays': paidLeaveDays,
+      'weekOffDays': weekOffDays,
+      'unmarkedDays': unmarkedDays,
+      'totalHoursWorked': totalHoursWorked,
+      'overtimeHours': overtimeHours,
+      'earnedBasePay': earnedBasePay,
+      'overtimePay': overtimePay,
+      'bonusAmount': bonusAmount,
+      'grossPay': grossPay,
+      'advanceRecovery': advanceRecovery,
+      'deductionAmount': deductionAmount,
+      'netPay': netPay,
+      'carryForwardAdvance': carryForwardAdvance,
+      'status': status.name,
+      'paymentMode': paymentMode.name,
+      'paidAt': paidAt?.toIso8601String(),
+      'paidBy': paidBy,
+      'transactionRef': transactionRef,
+      'notes': notes,
+    };
+  }
+
+  factory StaffPayrollEntry.fromJson(Map<String, dynamic> json) {
+    final roleStr = json['staffRole']?.toString() ?? json['staff_role']?.toString() ?? 'waiter';
+    final payTypeStr = json['payType']?.toString() ?? json['pay_type']?.toString() ?? 'monthly';
+    final statusStr = json['status']?.toString() ?? 'draft';
+    final modeStr = json['paymentMode']?.toString() ?? json['payment_mode']?.toString() ?? 'cash';
+
+    return StaffPayrollEntry(
+      id: json['id']?.toString() ?? '',
+      staffId: json['staffId']?.toString() ?? json['staff_id']?.toString() ?? '',
+      staffName: json['staffName']?.toString() ?? json['staff_name']?.toString() ?? '',
+      staffRole: StaffRole.values.firstWhere((e) => e.name == roleStr, orElse: () => StaffRole.waiter),
+      periodMonth: json['periodMonth']?.toString() ?? json['period_month']?.toString() ?? '',
+      payType: StaffPayType.values.firstWhere((e) => e.name == payTypeStr, orElse: () => StaffPayType.monthly),
+      baseSalary: ((json['baseSalary'] ?? json['base_salary'] ?? 0) as num).toDouble(),
+      totalDaysInPeriod: ((json['totalDaysInPeriod'] ?? json['total_days_in_period'] ?? 30) as num).toInt(),
+      presentDays: ((json['presentDays'] ?? json['present_days'] ?? 0) as num).toInt(),
+      halfDays: ((json['halfDays'] ?? json['half_days'] ?? 0) as num).toInt(),
+      absentDays: ((json['absentDays'] ?? json['absent_days'] ?? 0) as num).toInt(),
+      paidLeaveDays: ((json['paidLeaveDays'] ?? json['paid_leave_days'] ?? 0) as num).toInt(),
+      weekOffDays: ((json['weekOffDays'] ?? json['week_off_days'] ?? 0) as num).toInt(),
+      unmarkedDays: ((json['unmarkedDays'] ?? json['unmarked_days'] ?? 0) as num).toInt(),
+      totalHoursWorked: ((json['totalHoursWorked'] ?? json['total_hours_worked'] ?? 0) as num).toDouble(),
+      overtimeHours: ((json['overtimeHours'] ?? json['overtime_hours'] ?? 0) as num).toDouble(),
+      earnedBasePay: ((json['earnedBasePay'] ?? json['earned_base_pay'] ?? 0) as num).toDouble(),
+      overtimePay: ((json['overtimePay'] ?? json['overtime_pay'] ?? 0) as num).toDouble(),
+      bonusAmount: ((json['bonusAmount'] ?? json['bonus_amount'] ?? 0) as num).toDouble(),
+      grossPay: ((json['grossPay'] ?? json['gross_pay'] ?? 0) as num).toDouble(),
+      advanceRecovery: ((json['advanceRecovery'] ?? json['advance_recovery'] ?? 0) as num).toDouble(),
+      deductionAmount: ((json['deductionAmount'] ?? json['deduction_amount'] ?? 0) as num).toDouble(),
+      netPay: ((json['netPay'] ?? json['net_pay'] ?? 0) as num).toDouble(),
+      carryForwardAdvance: ((json['carryForwardAdvance'] ?? json['carry_forward_advance'] ?? 0) as num).toDouble(),
+      status: PayrollRunStatus.values.firstWhere((e) => e.name == statusStr, orElse: () => PayrollRunStatus.draft),
+      paymentMode: PayrollPaymentMode.values.firstWhere((e) => e.name == modeStr, orElse: () => PayrollPaymentMode.cash),
+      paidAt: json['paidAt'] != null
+          ? DateTime.tryParse(json['paidAt'].toString())
+          : (json['paid_at'] != null ? DateTime.tryParse(json['paid_at'].toString()) : null),
+      paidBy: json['paidBy']?.toString() ?? json['paid_by']?.toString(),
+      transactionRef: json['transactionRef']?.toString() ?? json['transaction_ref']?.toString(),
+      notes: json['notes']?.toString(),
+    );
+  }
 }

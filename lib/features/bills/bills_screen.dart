@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme.dart';
+import '../../core/workspace_header.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 import 'bill_detail_dialog.dart';
@@ -99,7 +100,14 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
     );
 
     if (confirmed == true && mounted) {
-      await ref.read(invoicesProvider.notifier).deleteInvoice(inv.id);
+      final saved = await ref.read(invoicesProvider.notifier).deleteInvoice(inv.id);
+      if (!mounted) return;
+      if (!saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Deletion not confirmed. Refresh bill history before retrying.')),
+        );
+        return;
+      }
       setState(() => _selectedInvoiceIds.remove(inv.id));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -155,7 +163,14 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
 
     if (confirmed == true && mounted) {
       final idsToDelete = _selectedInvoiceIds.toList();
-      await ref.read(invoicesProvider.notifier).bulkDeleteInvoices(idsToDelete);
+      final saved = await ref.read(invoicesProvider.notifier).bulkDeleteInvoices(idsToDelete);
+      if (!mounted) return;
+      if (!saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Deletion not confirmed. Refresh bill history before retrying.')),
+        );
+        return;
+      }
       setState(() => _selectedInvoiceIds.clear());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -207,7 +222,14 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
     );
 
     if (confirmed == true && mounted) {
-      await ref.read(invoicesProvider.notifier).clearAllInvoices();
+      final saved = await ref.read(invoicesProvider.notifier).clearAllInvoices();
+      if (!mounted) return;
+      if (!saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Deletion not confirmed. Refresh bill history before retrying.')),
+        );
+        return;
+      }
       setState(() => _selectedInvoiceIds.clear());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -356,53 +378,13 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
               horizontal: isDesktop ? 28 : 16,
               vertical: 20,
             ),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkCard : Colors.white,
-              border: Border(
-                bottom: BorderSide(
-                  color: isDark ? AppColors.darkBorder : AppColors.border,
-                ),
-              ),
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Title & Top Actions
                 Row(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.receipt_long_rounded, color: AppColors.primary, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Bills & Invoices Management',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Live Database Sync • CRUD Operations • Safe Reversals',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    Expanded(child: WorkspaceTitle('Bills & Invoices Management', compact: !isDesktop)),
                     // Action Buttons
                     // Bulk Delete Button (Active when selected)
                     if (_selectedInvoiceIds.isNotEmpty) ...[
@@ -475,7 +457,7 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                           children: [
                             _buildStatCard('Total Bills', '$totalCount', Icons.receipt_rounded, const Color(0xFF6366F1), isDark),
                             const SizedBox(width: 10),
-                            _buildStatCard('Revenue', '₹${totalRevenue.toStringAsFixed(0)}', Icons.currency_rupee_rounded, AppColors.primary, isDark),
+                            _buildStatCard('Revenue', '₹${totalRevenue.toStringAsFixed(2)}', Icons.currency_rupee_rounded, AppColors.primary, isDark),
                             const SizedBox(width: 10),
                             _buildStatCard('Fully Paid', '$paidCount', Icons.check_circle_rounded, const Color(0xFF10B981), isDark),
                             const SizedBox(width: 10),
@@ -490,7 +472,7 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                       children: [
                         Expanded(child: _buildStatCard('Total Bills', '$totalCount', Icons.receipt_rounded, const Color(0xFF6366F1), isDark)),
                         const SizedBox(width: 12),
-                        Expanded(child: _buildStatCard('Revenue', '₹${totalRevenue.toStringAsFixed(0)}', Icons.currency_rupee_rounded, AppColors.primary, isDark)),
+                        Expanded(child: _buildStatCard('Revenue', '₹${totalRevenue.toStringAsFixed(2)}', Icons.currency_rupee_rounded, AppColors.primary, isDark)),
                         const SizedBox(width: 12),
                         Expanded(child: _buildStatCard('Fully Paid', '$paidCount', Icons.check_circle_rounded, const Color(0xFF10B981), isDark)),
                         const SizedBox(width: 12),
@@ -707,10 +689,10 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF202124) : Colors.transparent,
+          color: isSelected ? AppColors.maroon : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: isSelected ? const Color(0xFF202124) : const Color(0xFFD0D0CE),
+            color: isSelected ? AppColors.maroon : AppColors.borderStrong,
           ),
         ),
         child: Text(

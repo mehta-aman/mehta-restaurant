@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'core/app_typography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'core/brand_logo.dart';
 import 'core/theme.dart';
 import 'models/models.dart';
 import 'features/dashboard/dashboard_screen.dart';
@@ -21,11 +26,7 @@ import 'services/supabase_service.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SupabaseService.initFromPreferences();
-  runApp(
-    const ProviderScope(
-      child: MehtaRestaurantApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: MehtaRestaurantApp()));
 }
 
 class MehtaRestaurantApp extends ConsumerWidget {
@@ -57,27 +58,45 @@ class MainNavigationShell extends ConsumerStatefulWidget {
 class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
   int _currentIndex = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(() async {
-      if (SupabaseService.isInitialized) {
-        ref.read(supabaseConnectionProvider.notifier).setConnected(true);
-        await syncAllCloudData(ref);
-        SupabaseService.subscribeToRealtimeChanges(() {
-          if (mounted) {
-            syncAllCloudData(ref);
-          }
-        });
+  Timer? _catalogRefresh;
+
+  void _watchCloud(bool connected) {
+    _catalogRefresh?.cancel();
+    SupabaseService.unsubscribeRealtime();
+    if (!connected || !SupabaseService.isInitialized) return;
+    SupabaseService.subscribeToRealtimeChanges(() {
+      if (mounted) syncAllCloudData(ref);
+    });
+    // Reconcile missed delete events after a network interruption.
+    _catalogRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && SupabaseService.isInitialized) {
+        ref.read(menuProvider.notifier).syncWithCloud();
+        ref.read(menuCollectionsProvider.notifier).syncWithCloud();
       }
     });
   }
 
   @override
+  void initState() {
+    super.initState();
+    ref.listenManual(
+      supabaseConnectionProvider,
+      (_, connected) => _watchCloud(connected),
+      fireImmediately: true,
+    );
+    Future.microtask(() {
+      if (mounted && SupabaseService.isInitialized) syncAllCloudData(ref);
+    });
+  }
+
+  @override
   void dispose() {
+    _catalogRefresh?.cancel();
     SupabaseService.unsubscribeRealtime();
     super.dispose();
   }
+
+  bool _collapsed = false;
 
   void _onNavigateToTab(int index) {
     setState(() => _currentIndex = index);
@@ -129,12 +148,12 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
     if (isDesktop || isTablet) {
       return Scaffold(
         backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
-        floatingActionButton: const AiFloatingButton(),
+
         body: Row(
           children: [
             // Dark Sidebar Navigation matching reference
             _buildDarkSidebar(
-              isDesktop: isDesktop,
+              isDesktop: isDesktop && !_collapsed,
               currentIndex: safeIndex,
               activeKotCount: activeKotCount,
               currentStaff: currentStaff,
@@ -148,7 +167,6 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                 children: [
                   _buildTopHeaderBar(
                     isDesktop: isDesktop,
-                    currentStaff: currentStaff,
                     isDark: isDark,
                   ),
                   Expanded(child: screens[safeIndex]),
@@ -222,8 +240,16 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
     required bool isDark,
     required RestaurantSettings settings,
   }) {
+    final initials = currentStaff.name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .take(2)
+        .map((word) => word.characters.first)
+        .join()
+        .toUpperCase();
     final navItems = [
-      (index: 0, title: 'Home', icon: Icons.grid_view_rounded, badge: 0),
+      (index: 0, title: 'Dashboard', icon: Icons.grid_view_rounded, badge: 0),
       (index: 1, title: 'Tables', icon: Icons.table_restaurant_rounded, badge: 0),
       (index: 2, title: 'Orders', icon: Icons.soup_kitchen_rounded, badge: activeKotCount),
       (index: 3, title: 'Bills', icon: Icons.receipt_long_rounded, badge: 0),
@@ -235,40 +261,26 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
     ];
 
     return Container(
-      width: isDesktop ? 228 : 74,
-      decoration: const BoxDecoration(
+      width: isDesktop ? 248 : 76,
+      decoration: BoxDecoration(
         color: AppColors.navBg,
-        border: Border(
-          right: BorderSide(color: Color(0xFF2C2D31), width: 1),
-        ),
+        border: Border(right: BorderSide(color: AppColors.bronzeGold.withValues(alpha: 0.25), width: 1)),
       ),
       child: Column(
         children: [
-          // Brand Logo Header
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: isDesktop ? 18 : 12,
-              vertical: 22,
+          // Brand Logo Header (Heritage Maroon + Gold)
+          Container(
+            decoration: BoxDecoration(
+              color: AppColors.navBg,
+              border: Border(
+                bottom: BorderSide(color: AppColors.bronzeGold.withValues(alpha: 0.22), width: 1),
+              ),
             ),
+            padding: EdgeInsets.symmetric(horizontal: isDesktop ? 16 : 12, vertical: 18),
             child: Row(
               mainAxisAlignment: isDesktop ? MainAxisAlignment.start : MainAxisAlignment.center,
               children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.35),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(Icons.restaurant, color: Colors.white, size: 20),
-                ),
+                const BrandLogo(size: 42, borderRadius: 11),
                 if (isDesktop) ...[
                   const SizedBox(width: 12),
                   Expanded(
@@ -276,26 +288,25 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          settings.restaurantName.isNotEmpty ? settings.restaurantName : 'Mehta Restaurant',
+                          settings.restaurantName.isNotEmpty ? settings.restaurantName : AppConstants.appName,
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
+                            color: AppColors.parchment,
+                            fontSize: 18,
+                            fontFamily: AppTypography.display,
+                            fontWeight: FontWeight.normal,
                           ),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          settings.tagline.isNotEmpty ? settings.tagline : 'Good Food • Happy People',
-                          style: const TextStyle(
-                            color: Color(0xFF8E9096),
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w500,
+                        const SizedBox(height: 5),
+                        const Text(
+                          'SINCE 1955',
+                          style: TextStyle(
+                            color: AppColors.goldHighlight,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.6,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
@@ -316,59 +327,86 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                 final item = navItems[i];
                 final isActive = currentIndex == item.index;
 
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: InkWell(
-                    onTap: () => setState(() => _currentIndex = item.index),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      height: 44,
-                      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 14 : 0),
-                      decoration: BoxDecoration(
-                        color: isActive ? AppColors.navActiveBg : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: isDesktop ? MainAxisAlignment.start : MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            item.icon,
-                            size: 20,
-                            color: isActive ? Colors.white : const Color(0xFF9EA0A5),
+                const groups = {0: 'OVERVIEW', 1: 'DAILY OPERATIONS', 4: 'MANAGEMENT', 8: 'SYSTEM'};
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isDesktop && groups.containsKey(i))
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 0, 8),
+                        child: Text(
+                          groups[i]!,
+                          style: const TextStyle(
+                            color: AppColors.goldHighlight,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.2,
                           ),
-                          if (isDesktop) ...[
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                item.title,
-                                style: TextStyle(
-                                  color: isActive ? Colors.white : const Color(0xFFB5B7BC),
-                                  fontSize: 13.5,
-                                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                                ),
-                              ),
+                        ),
+                      ),
+                    Tooltip(
+                      message: isDesktop ? '' : item.title,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: InkWell(
+                          onTap: () => setState(() => _currentIndex = item.index),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            height: 44,
+                            padding: EdgeInsets.symmetric(horizontal: isDesktop ? 14 : 0),
+                            decoration: BoxDecoration(
+                              color: isActive ? AppColors.navActiveBg : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
+                              border: isActive
+                                  ? Border.all(color: AppColors.gold.withValues(alpha: 0.45), width: 1)
+                                  : null,
                             ),
-                            if (item.badge > 0)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: isActive ? Colors.white : AppColors.primary,
-                                  borderRadius: BorderRadius.circular(10),
+                            child: Row(
+                              mainAxisAlignment: isDesktop
+                                  ? MainAxisAlignment.start
+                                  : MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  item.icon,
+                                  size: 20,
+                                  color: isActive ? AppColors.gold : AppColors.parchmentSecondary,
                                 ),
-                                child: Text(
-                                  '${item.badge}',
-                                  style: TextStyle(
-                                    color: isActive ? AppColors.primary : Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
+                                if (isDesktop) ...[
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      item.title,
+                                      style: TextStyle(
+                                        color: isActive ? Colors.white : AppColors.parchmentSecondary,
+                                        fontSize: 13.5,
+                                        fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                          ],
-                        ],
+                                  if (item.badge > 0)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: isActive ? AppColors.gold : AppColors.maroon,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '${item.badge}',
+                                        style: TextStyle(
+                                          color: isActive ? AppColors.night : Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 );
               },
             ),
@@ -385,12 +423,12 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF171819),
+                      color: AppColors.navBgDarker,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: isCloudConnected
-                            ? const Color(0xFF2E7D32).withValues(alpha: 0.4)
-                            : const Color(0xFFE65100).withValues(alpha: 0.4),
+                            ? AppColors.income.withValues(alpha: 0.45)
+                            : AppColors.gold.withValues(alpha: 0.45),
                       ),
                     ),
                     child: Row(
@@ -418,23 +456,24 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                   const SizedBox(height: 10),
                   // Staff Switcher Card
                   InkWell(
-                    onTap: () => showDialog(
-                      context: context,
-                      builder: (_) => const StaffSwitchDialog(),
-                    ),
+                    onTap: () => showDialog(context: context, builder: (_) => const StaffSwitchDialog()),
                     borderRadius: BorderRadius.circular(10),
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF171819),
+                        color: AppColors.navBgDarker,
                         borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.bronzeGold.withValues(alpha: 0.25)),
                       ),
                       child: Row(
                         children: [
                           CircleAvatar(
                             radius: 14,
-                            backgroundColor: AppColors.primary.withValues(alpha: 0.2),
-                            child: Text(currentStaff.avatarIcon, style: const TextStyle(fontSize: 14)),
+                            backgroundColor: AppColors.gold.withValues(alpha: 0.2),
+                            child: Text(
+                              initials,
+                              style: const TextStyle(fontSize: 12, color: AppColors.goldHighlight),
+                            ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -444,7 +483,7 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                                 Text(
                                   currentStaff.name,
                                   style: const TextStyle(
-                                    color: Colors.white,
+                                    color: AppColors.parchment,
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -452,15 +491,12 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                                 ),
                                 Text(
                                   currentStaff.roleDisplayName,
-                                  style: const TextStyle(
-                                    color: Color(0xFF8E9096),
-                                    fontSize: 10,
-                                  ),
+                                  style: const TextStyle(color: AppColors.parchmentSecondary, fontSize: 10),
                                 ),
                               ],
                             ),
                           ),
-                          const Icon(Icons.unfold_more, size: 16, color: Color(0xFF8E9096)),
+                          const Icon(Icons.unfold_more, size: 16, color: AppColors.parchmentSecondary),
                         ],
                       ),
                     ),
@@ -484,7 +520,11 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                           SizedBox(width: 6),
                           Text(
                             'Lock Terminal',
-                            style: TextStyle(color: Colors.redAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                       ),
@@ -492,12 +532,12 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                   ),
                 ] else ...[
                   IconButton(
-                    icon: Text(currentStaff.avatarIcon, style: const TextStyle(fontSize: 18)),
-                    tooltip: 'Switch Staff',
-                    onPressed: () => showDialog(
-                      context: context,
-                      builder: (_) => const StaffSwitchDialog(),
+                    icon: Text(
+                      initials,
+                      style: const TextStyle(fontSize: 14, color: AppColors.goldHighlight),
                     ),
+                    tooltip: 'Switch Staff',
+                    onPressed: () => showDialog(context: context, builder: (_) => const StaffSwitchDialog()),
                   ),
                   IconButton(
                     icon: const Icon(Icons.lock_outline_rounded, size: 18, color: Colors.redAccent),
@@ -518,25 +558,34 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
   // --- TOP HEADER BAR IN MAIN WORKSPACE ---
   Widget _buildTopHeaderBar({
     required bool isDesktop,
-    required StaffMember currentStaff,
     required bool isDark,
   }) {
+    final ink = isDark ? AppColors.parchment : AppColors.textSecondary;
     return Container(
       height: 60,
       padding: EdgeInsets.symmetric(horizontal: isDesktop ? 28 : 16),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
-        border: Border(
-          bottom: BorderSide(
-            color: isDark ? AppColors.darkBorder : AppColors.border,
-            width: 1,
-          ),
-        ),
+        color: isDark ? AppColors.darkCard : AppColors.background,
+        border: Border(bottom: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.border, width: 1)),
       ),
       child: Row(
         children: [
-          const Spacer(),
-
+          if (isDesktop)
+            IconButton(
+              tooltip: _collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+              icon: const Icon(Icons.menu_rounded),
+              onPressed: () => setState(() => _collapsed = !_collapsed),
+            ),
+          if (isDesktop) const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              AppConstants.appName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: ink, fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(width: 8),
           // AI Assistant Header Shortcut
           InkWell(
             onTap: () => AiAssistantSheet.show(context),
@@ -544,13 +593,12 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                ),
+                gradient: const LinearGradient(colors: [AppColors.maroon, AppColors.terracotta]),
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.gold.withValues(alpha: 0.45)),
                 boxShadow: [
                   BoxShadow(
-                    color: const Color(0xFF6366F1).withValues(alpha: 0.25),
+                    color: AppColors.maroon.withValues(alpha: 0.25),
                     blurRadius: 6,
                     offset: const Offset(0, 2),
                   ),
@@ -559,15 +607,11 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.auto_awesome, color: Colors.white, size: 14),
+                  Icon(Icons.auto_awesome, color: AppColors.gold, size: 14),
                   SizedBox(width: 6),
                   Text(
                     'Ask AI',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
@@ -577,17 +621,21 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
 
           // Notification Bell
           IconButton(
-            icon: const Badge(
+            icon: Badge(
               smallSize: 8,
-              backgroundColor: AppColors.primary,
-              child: Icon(Icons.notifications_none_rounded, size: 21),
+              backgroundColor: AppColors.gold,
+              child: Icon(Icons.notifications_none_rounded, color: ink, size: 21),
             ),
             tooltip: 'Notifications',
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('All systems active. Supabase Cloud live synchronized.'),
-                  duration: Duration(seconds: 2),
+                SnackBar(
+                  content: Text(
+                    ref.read(supabaseConnectionProvider)
+                        ? 'Cloud connection configured.'
+                        : 'Local mode. Changes are held in memory for this session.',
+                  ),
+                  duration: const Duration(seconds: 3),
                 ),
               );
             },
@@ -595,82 +643,9 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
 
           const SizedBox(width: 6),
 
-          // User Profile Badge matching reference: Avatar + Name + Role dropdown
-          InkWell(
-            onTap: () => showDialog(
-              context: context,
-              builder: (_) => const StaffSwitchDialog(),
-            ),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? AppColors.darkBorder : AppColors.border,
-                ),
-              ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 13,
-                    backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                    child: Text(currentStaff.avatarIcon, style: const TextStyle(fontSize: 13)),
-                  ),
-                  const SizedBox(width: 8),
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        currentStaff.name,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        currentStaff.roleDisplayName,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                    color: isDark ? AppColors.darkTextSecondary : AppColors.textMuted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(width: 6),
-
-          // Lock Terminal Button
-          IconButton(
-            icon: const Icon(Icons.lock_outline_rounded, size: 20),
-            tooltip: 'Lock Terminal / Sign Out',
-            onPressed: () {
-              ref.read(staffSessionProvider.notifier).logout();
-            },
-          ),
-
-          const SizedBox(width: 4),
-
           // Theme Toggle
           IconButton(
-            icon: Icon(
-              isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-              size: 20,
-              color: isDark ? Colors.amber : const Color(0xFF475569),
-            ),
+            icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 20, color: ink),
             tooltip: 'Toggle Theme',
             onPressed: () => ref.read(themeModeProvider.notifier).toggleTheme(),
           ),
@@ -686,22 +661,20 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
       (index: 4, title: 'Customers & Khata', icon: Icons.people_alt_outlined),
       (index: 5, title: 'Menu Editor', icon: Icons.restaurant_menu_outlined),
       (index: 6, title: 'Sales Reports', icon: Icons.bar_chart_outlined),
-      (index: 7, title: 'Staff Management', icon: Icons.badge_outlined),
+      (index: 7, title: 'Staff & Payroll', icon: Icons.badge_outlined),
       (index: 8, title: 'Settings', icon: Icons.settings_outlined),
     ];
 
     showModalBottomSheet(
       context: context,
       backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) {
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+            child: ListView(
+              shrinkWrap: true,
               children: [
                 Container(
                   width: 36,
@@ -728,6 +701,14 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
                     },
                   );
                 }),
+                ListTile(
+                  leading: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+                  title: const Text('Toggle Theme'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    ref.read(themeModeProvider.notifier).toggleTheme();
+                  },
+                ),
                 const Divider(),
                 ListTile(
                   leading: const Icon(Icons.lock_outline_rounded, color: Colors.redAccent),

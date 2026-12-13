@@ -56,3 +56,7 @@ To deploy directly from your local terminal at any time:
   ```bash
   flutter run -d macos
   ```
+
+## Design preferences
+
+See the [typography guide](docs/design/typography.md) for shared styles and offline fonts.

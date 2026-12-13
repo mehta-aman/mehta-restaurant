@@ -4,8 +4,26 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 import 'ai/ai_models.dart';
 
+class SettlementReceipt {
+  final String? entryId;
+  final DateTime? date;
+  final double? newBalance;
+  final String? message;
+  final bool replay;
+  final bool rejected;
+  bool get success => message == null;
+
+  const SettlementReceipt({required String this.entryId, required DateTime this.date,
+    required double this.newBalance, this.replay = false}) : message = null, rejected = false;
+
+  const SettlementReceipt.failure(String this.message, {this.rejected = false})
+      : entryId = null, date = null, newBalance = null, replay = false;
+}
+
 class SupabaseService {
   static SupabaseClient? _client;
+  static bool _configurationError = false;
+  static bool get requiresCloud => isInitialized || _configurationError;
   static bool get isInitialized => _client != null;
 
   // Compile-time environment configuration (--dart-define or --dart-define-from-file)
@@ -40,6 +58,7 @@ class SupabaseService {
         debugPrint('No Supabase credentials configured. Running securely in standalone Local Mode.');
       }
     } catch (e) {
+      _configurationError = true;
       debugPrint('Error reading Supabase preferences: $e');
     }
     return false;
@@ -47,12 +66,14 @@ class SupabaseService {
 
   /// Initialize Supabase client if valid URL and key are provided
   static Future<bool> initialize({required String url, required String anonKey}) async {
+    _configurationError = true;
     final cleanUrl = url.trim();
     final cleanKey = anonKey.trim();
 
     if (cleanUrl.isEmpty || cleanKey.isEmpty) {
       debugPrint('Supabase credentials empty. Operating in standalone Local Mode.');
       _client = null;
+      _configurationError = cleanUrl.isNotEmpty || cleanKey.isNotEmpty;
       supabaseUrl = '';
       supabaseAnonKey = '';
       return false;
@@ -71,6 +92,7 @@ class SupabaseService {
         _client = SupabaseClient(cleanUrl, cleanKey);
       }
 
+      _configurationError = false;
       supabaseUrl = cleanUrl;
       supabaseAnonKey = cleanKey;
       final host = Uri.tryParse(cleanUrl)?.host ?? cleanUrl;
@@ -103,6 +125,7 @@ class SupabaseService {
 
   /// Disconnect and reset to local in-memory fallback mode
   static Future<void> disconnect() async {
+    _configurationError = false;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_prefUrlKey);
@@ -271,6 +294,7 @@ class SupabaseService {
             price: (row['price'] as num?)?.toDouble() ?? 0.0,
             isVeg: row['is_veg'] as bool? ?? true,
             isAvailable: row['is_available'] as bool? ?? true,
+            soldByWeight: row['sold_by_weight'] == true,
             isPackaged: row['is_packaged'] as bool? ?? false,
             stockQuantity: (row['stock_quantity'] as num?)?.toInt() ?? 0,
             lowStockThreshold: (row['low_stock_threshold'] as num?)?.toInt() ?? 5,
@@ -286,27 +310,64 @@ class SupabaseService {
     }
   }
 
-  static Future<bool> upsertMenuItem(MenuItem item) async {
+  static Future<bool> saveMenuItem(MenuItem item, {required bool create, required String collectionId, bool includePricingMode = false}) async {
     if (!isInitialized) return false;
     try {
-      await _client!.from('menu_items').upsert({
-        'id': item.id,
+      final values = <String,dynamic>{
+        if (create) 'id': item.id,
+        'category_id': collectionId,
         'sku': item.sku,
         'name': item.name,
         'category': item.category,
         'price': item.price,
         'is_veg': item.isVeg,
         'is_available': item.isAvailable,
+        if (item.soldByWeight || includePricingMode) 'sold_by_weight': item.soldByWeight,
         'is_packaged': item.isPackaged,
         'stock_quantity': item.stockQuantity,
         'low_stock_threshold': item.lowStockThreshold,
         'description': item.description,
         'image_url': item.imageUrl,
         'updated_at': DateTime.now().toIso8601String(),
-      });
-      return true;
+      };
+      final table = _client!.from('menu_items');
+      final rows = create
+          ? await table.insert(values).select('id')
+          : await table.update(values).eq('id',item.id).select('id');
+      return rows.length == 1;
     } catch (e) {
-      debugPrint('Error upserting menu item to Supabase: $e');
+      debugPrint('Error saving menu item: $e');
+      return false;
+    }
+  }
+
+  // Stock and availability writes must never recreate items or restore an old category.
+  static Future<bool> updateMenuStock(MenuItem item, {bool availabilityOnly = false}) async {
+    if (!isInitialized) return false;
+    try {
+      final rows = await _client!.from('menu_items').update({
+        'is_available': item.isAvailable,
+        if (!availabilityOnly) 'stock_quantity': item.stockQuantity,
+        if (!availabilityOnly) 'low_stock_threshold': item.lowStockThreshold,
+      }).eq('id',item.id).select('id');
+      return rows.length == 1;
+    } catch (e) {
+      debugPrint('Error updating menu stock: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> moveMenuItems(Set<String> ids, MenuCollection category) async {
+    if (!isInitialized || ids.isEmpty) return false;
+    try {
+      final rows = await _client!.from('menu_items').update({
+        'category': category.name,
+        'category_id': category.id,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).inFilter('id', ids.toList()).select('id');
+      return rows.length == ids.length;
+    } catch (e) {
+      debugPrint('Could not move menu items: $e');
       return false;
     }
   }
@@ -314,8 +375,8 @@ class SupabaseService {
   static Future<bool> deleteMenuItem(String id) async {
     if (!isInitialized) return false;
     try {
-      await _client!.from('menu_items').delete().eq('id', id);
-      return true;
+      final rows = await _client!.from('menu_items').delete().eq('id', id).select('id');
+      return rows.length == 1;
     } catch (e) {
       debugPrint('Error deleting menu item: $e');
       return false;
@@ -349,115 +410,54 @@ class SupabaseService {
     }
   }
 
-  static Future<({bool success, String? error})> upsertMenuCategory(MenuCollection collection) async {
-    if (!isInitialized) return (success: false, error: null);
+  static Future<bool> saveMenuCategory(MenuCollection collection, {required bool create}) async {
+    if (!isInitialized) return false;
     try {
-      await _client!.from('menu_categories').upsert({
-        'id': collection.id,
-        'name': collection.name,
-        'display_order': collection.displayOrder,
-        'is_active': collection.isActive,
-      }, onConflict: 'id');
-      return (success: true, error: null);
-    } on PostgrestException catch (e) {
-      debugPrint('Error upserting menu category: ${e.message}');
-      return (success: false, error: e.message);
+      final table = _client!.from('menu_categories');
+      final rows = create
+          ? await table.insert({
+              'id': collection.id, 'name': collection.name,
+              'display_order': collection.displayOrder, 'is_active': collection.isActive,
+            }).select('id')
+          : await table.update({'is_active': collection.isActive}).eq('id', collection.id).select('id');
+      return rows.length == 1;
     } catch (e) {
-      debugPrint('Error upserting menu category: $e');
-      return (success: false, error: e.toString());
+      debugPrint('Could not save collection: $e');
+      return false;
     }
   }
 
-  static Future<({bool success, String? error})> updateMenuCategoriesOrder(
-    List<MenuCollection> collections,
-  ) async {
-    if (!isInitialized) return (success: false, error: null);
+  static Future<bool> updateMenuCategoriesOrder(List<MenuCollection> collections) async {
+    if (!isInitialized) return false;
     try {
-      final rows = [
-        for (int i = 0; i < collections.length; i++)
-          {
-            'id': collections[i].id,
-            'name': collections[i].name,
-            'display_order': i,
-            'is_active': collections[i].isActive,
-          },
-      ];
-      if (rows.isNotEmpty) {
-        await _client!.from('menu_categories').upsert(rows, onConflict: 'id');
-      }
-      return (success: true, error: null);
-    } on PostgrestException catch (e) {
-      debugPrint('Error updating menu category order: ${e.message}');
-      return (success: false, error: e.message);
+      final results = await Future.wait([
+        for (final col in collections)
+          _client!.from('menu_categories').update({'display_order':col.displayOrder})
+            .eq('id', col.id).select('id'),
+      ]);
+      return results.every((rows) => rows.length == 1);
     } catch (e) {
-      debugPrint('Error updating menu category order: $e');
-      return (success: false, error: e.toString());
+      debugPrint('Could not reorder collections: $e');
+      return false;
     }
   }
 
-  static Future<({bool success, String? error})> renameMenuCategory({
-    required String id,
-    required String oldName,
-    required String newName,
-  }) async {
-    if (!isInitialized) return (success: false, error: null);
+  // Only the transactional RPCs may change a collection and its items together.
+  static Future<bool> changeMenuCategory(MenuCollection collection, {String? renameTo, String? moveTo}) async {
+    if (!isInitialized) return false;
     try {
-      await _client!.rpc('rename_menu_category', params: {
-        'p_category_id': id,
-        'p_old_name': oldName,
-        'p_new_name': newName,
-      });
-      return (success: true, error: null);
-    } catch (_) {
-      try {
-        await _client!.from('menu_items').update({
-          'category': newName,
-          'updated_at': DateTime.now().toIso8601String(),
-        }).eq('category', oldName);
-        await _client!.from('menu_categories').update({
-          'name': newName,
-        }).eq('id', id);
-        return (success: true, error: null);
-      } on PostgrestException catch (e) {
-        debugPrint('Error renaming menu category: ${e.message}');
-        return (success: false, error: e.message);
-      } catch (e) {
-        debugPrint('Error renaming menu category: $e');
-        return (success: false, error: e.toString());
-      }
-    }
-  }
-
-  static Future<({bool success, String? error})> deleteMenuCategory({
-    required String id,
-    required String oldName,
-    String? reassignTo,
-  }) async {
-    if (!isInitialized) return (success: false, error: null);
-    try {
-      await _client!.rpc('delete_menu_category_and_reassign', params: {
-        'p_category_id': id,
-        'p_old_name': oldName,
-        'p_target_category': reassignTo,
-      });
-      return (success: true, error: null);
-    } catch (_) {
-      try {
-        if (reassignTo != null && reassignTo.isNotEmpty) {
-          await _client!.from('menu_items').update({
-            'category': reassignTo,
-            'updated_at': DateTime.now().toIso8601String(),
-          }).eq('category', oldName);
-        }
-        await _client!.from('menu_categories').delete().eq('id', id);
-        return (success: true, error: null);
-      } on PostgrestException catch (e) {
-        debugPrint('Error deleting menu category: ${e.message}');
-        return (success: false, error: e.message);
-      } catch (e) {
-        debugPrint('Error deleting menu category: $e');
-        return (success: false, error: e.toString());
-      }
+      final result = await _client!.rpc(
+        renameTo != null ? 'rename_menu_category' : 'delete_menu_category_and_reassign',
+        params: {
+          'p_category_id': collection.id,
+          'p_old_name': collection.name,
+          if (renameTo != null) 'p_new_name': renameTo else 'p_target_category': moveTo,
+        },
+      );
+      return result is Map && result['success'] == true;
+    } catch (e) {
+      debugPrint('Could not change menu collection: $e');
+      return false;
     }
   }
 
@@ -542,20 +542,8 @@ class SupabaseService {
   static Future<bool> addLedgerEntry(LedgerEntry entry) async {
     if (!isInitialized) return false;
     try {
-      if (entry.type == LedgerType.credit && entry.referenceType == 'PAYMENT') {
-        try {
-          final res = await recordKhataSettlement(
-            customerId: entry.customerId,
-            amount: entry.amount,
-            paymentMethod: entry.description.toLowerCase().contains('upi') ? 'upi' : 'cash',
-            referenceNumber: entry.referenceNumber,
-            description: entry.description,
-          );
-          if (res.success) return true;
-        } catch (rpcErr) {
-          debugPrint('Settlement RPC failed, falling back to direct insert: $rpcErr');
-        }
-      }
+      // Settlements must use recordKhataSettlement, never a single-table insert.
+      if (entry.referenceType == 'PAYMENT') return false;
 
       if (entry.referenceType == 'INVOICE') {
         try {
@@ -734,20 +722,36 @@ class SupabaseService {
   }
 
   // --- 6. INVOICES & ORDERS (Atomic RPC & Cloud Storage) ---
-  static Future<bool> saveInvoice(Invoice invoice) async {
-    if (!isInitialized) return false;
+  static Future<bool> saveInvoice(Invoice invoice) async =>
+      await finalizeInvoice(invoice) != null;
+
+  // Never substitute a direct insert for a failed financial transaction.
+  static Future<Invoice?> finalizeInvoice(Invoice invoice) async {
+    final client = _client;
+    if (client == null) return null;
     try {
       final itemsJson = invoice.items.map((it) => {
         'menu_item_id': it.menuItemId,
         'name': it.name,
         'unit_price': it.unitPrice,
+        if (it.portion != null) ...{
+          'weight_grams': it.portion!.grams,
+          'paise_per_kg': it.portion!.paisePerKg,
+        },
         'quantity': it.quantity,
         'notes': it.notes,
       }).toList();
 
-      // Preferred: Call server-side atomic procedure finalize_invoice_transaction
-      try {
-        final res = await _client!.rpc('finalize_invoice_transaction', params: {
+      final response = await client.rpc(
+          invoice.isSplitBill ? 'finalize_split_invoice' : 'finalize_invoice_transaction', params: {
+          if (invoice.isSplitBill) ...{
+            'p_splits': invoice.splits!.map((split) => {
+              'id': split.id, 'label': split.label, 'amount': split.amount,
+              'payment_mode': split.paymentMode, 'is_paid': split.isPaid,
+              'customer_name': split.customerName, 'customer_phone': split.customerPhone,
+            }).toList(),
+            'p_split_summary': invoice.splitSummary,
+          },
           'p_idempotency_key': invoice.id,
           'p_table_number': invoice.tableNumber,
           'p_subtotal': invoice.subtotal,
@@ -762,55 +766,53 @@ class SupabaseService {
           'p_staff_id': null,
           'p_upi_reference': null,
           'p_items': itemsJson,
-        });
-        debugPrint('Invoice finalized atomically via RPC: $res');
-        return true;
-      } catch (rpcErr) {
-        debugPrint('RPC finalize_invoice_transaction fallback to direct upsert: $rpcErr');
-        final Map<String, dynamic> row = {
-          'id': invoice.id,
-          'invoice_number': invoice.invoiceNumber,
-          'table_number': invoice.tableNumber,
-          'subtotal': invoice.subtotal,
-          'tax_amount': invoice.taxAmount,
-          'grand_total': invoice.grandTotal,
-          'cash_paid': invoice.cashPaid,
-          'upi_paid': invoice.upiPaid,
-          'credit_amount': invoice.creditAmount,
-          'customer_name': invoice.customerName,
-          'customer_phone': invoice.customerPhone,
-          'items': itemsJson,
-          'created_at': invoice.issuedAt.toIso8601String(),
-        };
-        if (invoice.splits != null && invoice.splits!.isNotEmpty) {
-          row['splits'] = invoice.splits!.map((s) => {
-            'id': s.id,
-            'label': s.label,
-            'amount': s.amount,
-            'payment_mode': s.paymentMode,
-            'is_paid': s.isPaid,
-            'customer_name': s.customerName,
-            'customer_phone': s.customerPhone,
-          }).toList();
+      }).timeout(const Duration(seconds: 20));
+      final committed = parseInvoiceConfirmation(invoice, response);
+      if (committed == null) return null;
+      if (response['idempotent_replay'] == true) {
+        // A retry may have different tenders even when its total is unchanged.
+        final row = await client.from('invoices').select()
+            .eq('id', invoice.id).single().timeout(const Duration(seconds: 10));
+        final items = row['items'];
+        if ((!invoice.isSplitBill && row['splits'] != null) ||
+            row['invoice_number'] != committed.invoiceNumber ||
+            row['table_number'] != invoice.tableNumber ||
+            row['is_voided'] == true ||
+            row['customer_name'] != invoice.customerName ||
+            row['customer_phone'] != invoice.customerPhone ||
+            !_sameMoney(row['cash_paid'], invoice.cashPaid) ||
+            !_sameMoney(row['upi_paid'], invoice.upiPaid) ||
+            !_sameMoney(row['credit_amount'], invoice.creditAmount) ||
+            items is! List || items.length != itemsJson.length) {
+          return null;
         }
-        if (invoice.splitSummary != null) {
-          row['split_summary'] = invoice.splitSummary;
+        for (var i = 0; i < items.length; i++) {
+          if (items[i] is! Map || !mapEquals(Map<String, dynamic>.from(items[i]), itemsJson[i])) {
+            return null;
+          }
         }
-
-        try {
-          final rowWithVoid = Map<String, dynamic>.from(row);
-          rowWithVoid['is_voided'] = invoice.isVoided;
-          rowWithVoid['void_reason'] = invoice.voidReason;
-          await _client!.from('invoices').upsert(rowWithVoid);
-        } catch (_) {
-          await _client!.from('invoices').upsert(row);
-        }
-        return true;
       }
-    } catch (e) {
-      debugPrint('Error saving invoice to Supabase: $e');
-      return false;
+      return committed;
+    } catch (error) {
+      debugPrint('Invoice confirmation unavailable: ${error.runtimeType}');
+      return null;
     }
+  }
+
+  static bool _sameMoney(dynamic value, double expected) =>
+      value is num && value.isFinite && (value * 100).round() == (expected * 100).round();
+
+  static Invoice? parseInvoiceConfirmation(Invoice draft, dynamic response) {
+    if (response is! Map || response['success'] != true ||
+        response['invoice_id'] != draft.id ||
+        !_sameMoney(response['grand_total'], draft.grandTotal)) {
+      return null;
+    }
+    final number = response['invoice_number'];
+    if (number is! String || number.trim().isEmpty) return null;
+    final timestamp = DateTime.tryParse(response['created_at'].toString());
+    if (timestamp == null) return null;
+    return draft.copyWith(invoiceNumber: number.trim(), issuedAt: timestamp.toLocal());
   }
 
   static Future<List<Invoice>?> fetchInvoices() async {
@@ -832,6 +834,9 @@ class SupabaseService {
                 id: it['id']?.toString() ?? it['menu_item_id']?.toString() ?? 'it_${DateTime.now().microsecondsSinceEpoch}',
                 menuItemId: it['menu_item_id']?.toString() ?? '',
                 name: it['name']?.toString() ?? '',
+                portion: it['paise_per_kg'] is num
+                    ? WeighedPortion.parse(it['weight_grams'].toString(), ((it['paise_per_kg'] as num) / 100).toStringAsFixed(2))
+                    : null,
                 unitPrice: (it['unit_price'] as num?)?.toDouble() ?? 0.0,
                 quantity: (it['quantity'] as num?)?.toInt() ?? 1,
                 notes: it['notes']?.toString(),
@@ -890,38 +895,17 @@ class SupabaseService {
     }
   }
 
-  static Future<bool> deleteInvoice(String id) async {
-    if (!isInitialized) return false;
-    try {
-      try {
-        final res = await _client!.rpc('delete_invoice_records', params: {
-          'p_ids': [id],
-        });
-        if (res != null) return true;
-      } catch (_) {}
-
-      await _client!.from('invoices').delete().eq('id', id);
-      return true;
-    } catch (e) {
-      debugPrint('Error deleting invoice from Supabase: $e');
-      return false;
-    }
-  }
+  static Future<bool> deleteInvoice(String id) => bulkDeleteInvoices([id]);
 
   static Future<bool> bulkDeleteInvoices(List<String> ids) async {
     if (!isInitialized || ids.isEmpty) return false;
     try {
-      try {
-        final res = await _client!.rpc('delete_invoice_records', params: {
-          'p_ids': ids,
-        });
-        if (res != null) return true;
-      } catch (_) {}
-
-      await _client!.from('invoices').delete().filter('id', 'in', ids);
-      return true;
-    } catch (e) {
-      debugPrint('Error bulk deleting invoices from Supabase: $e');
+      final result = await _client!.rpc('delete_invoice_records', params: {
+        'p_ids': ids.toSet().toList(),
+      }).timeout(const Duration(seconds: 20));
+      return result is Map && result['success'] == true &&
+          result['deleted_count'] == ids.toSet().length;
+    } catch (_) {
       return false;
     }
   }
@@ -929,45 +913,58 @@ class SupabaseService {
   static Future<bool> clearAllInvoices() async {
     if (!isInitialized) return false;
     try {
-      try {
-        final res = await _client!.rpc('clear_all_invoice_records');
-        if (res != null) return true;
-      } catch (_) {}
-
-      await _client!.from('invoices').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      return true;
-    } catch (e) {
-      debugPrint('Error clearing all invoices from Supabase: $e');
+      final result = await _client!.rpc('clear_all_invoice_records')
+          .timeout(const Duration(seconds: 20));
+      return result is Map && result['success'] == true;
+    } catch (_) {
       return false;
     }
   }
 
   /// Atomic Khata Settlement RPC (Records repayment and updates ledger)
-  static Future<({bool success, String? message, double? newBalance})> recordKhataSettlement({
+  static Future<SettlementReceipt> recordKhataSettlement({
     required String customerId,
     required double amount,
     String paymentMethod = 'cash',
     String? referenceNumber,
     String description = 'Khata Repayment',
   }) async {
-    if (!isInitialized) return (success: false, message: 'Supabase offline', newBalance: null);
+    final client = _client;
+    if (client == null) return const SettlementReceipt.failure('Supabase offline');
+    final reference = referenceNumber?.trim() ?? '';
+    if (reference.isEmpty) return const SettlementReceipt.failure('Missing payment reference');
     try {
-      final res = await _client!.rpc('record_khata_settlement', params: {
+      final res = await client.rpc('record_khata_settlement_v2', params: {
         'p_customer_id': customerId,
         'p_amount': amount,
         'p_payment_method': paymentMethod,
-        'p_reference_number': referenceNumber,
+        'p_reference_number': reference,
         'p_description': description,
-      });
-      if (res is Map && res['success'] == true) {
-        final nb = (res['new_balance'] as num?)?.toDouble();
-        return (success: true, message: null, newBalance: nb);
+      }).timeout(const Duration(seconds: 20));
+      if (res is Map && res['success'] == true && res['customer_id'] == customerId &&
+          res['reference_number']?.toString().toLowerCase() == reference.toLowerCase() &&
+          _sameMoney(res['amount_settled'], amount) && res['new_balance'] is num &&
+          res['entry_id'] is String && (res['entry_id'] as String).isNotEmpty) {
+        final date = DateTime.tryParse(res['date'].toString());
+        final balance = (res['new_balance'] as num).toDouble();
+        if (date != null && balance.isFinite) {
+          return SettlementReceipt(
+            entryId: res['entry_id'], date: date.toLocal(), newBalance: balance,
+            replay: res['idempotent_replay'] == true,
+          );
+        }
       }
-      return (success: false, message: 'Settlement RPC returned unexpected result', newBalance: null);
-    } catch (e) {
-      debugPrint('Error recording settlement via RPC: $e');
-      return (success: false, message: e.toString(), newBalance: null);
+    } on PostgrestException catch (error) {
+      if (error.code == 'PGRST202') {
+        return const SettlementReceipt.failure('Settlement service unavailable. Check migration 010.', rejected: true);
+      }
+      if (error.code == 'P0001') {
+        return const SettlementReceipt.failure('Payment rejected. Check the balance and reference.', rejected: true);
+      }
+    } catch (error) {
+      debugPrint('Settlement confirmation unavailable: ${error.runtimeType}');
     }
+    return const SettlementReceipt.failure('Payment unconfirmed. Check history before retrying.');
   }
 
   /// Server-Enforced PIN Verification with 5-Attempt / 5-Minute Terminal Lockout
@@ -1050,17 +1047,7 @@ class SupabaseService {
       }
       return (success: false, message: 'Void RPC failed');
     } catch (e) {
-      debugPrint('Error voiding invoice via RPC, falling back to direct update: $e');
-      try {
-        await _client!.from('invoices').update({
-          'is_voided': true,
-          'void_reason': reason,
-        }).eq('invoice_number', invoiceNumber);
-        return (success: true, message: 'Invoice marked voided in database');
-      } catch (err2) {
-        debugPrint('Direct void update failed: $err2');
-        return (success: false, message: e.toString());
-      }
+      return (success: false, message: 'Void not confirmed. Refresh invoice history.');
     }
   }
 
@@ -1079,6 +1066,9 @@ class SupabaseService {
           id: it['id']?.toString() ?? 'item_${DateTime.now().microsecondsSinceEpoch}',
           menuItemId: it['menu_item_id']?.toString() ?? '',
           name: it['name']?.toString() ?? '',
+          portion: it['paise_per_kg'] is num
+              ? WeighedPortion.parse(it['weight_grams'].toString(), ((it['paise_per_kg'] as num) / 100).toStringAsFixed(2))
+              : null,
           unitPrice: (it['unit_price'] as num?)?.toDouble() ?? 0.0,
           quantity: (it['quantity'] as num?)?.toInt() ?? 1,
           notes: it['notes']?.toString(),
@@ -1115,6 +1105,10 @@ class SupabaseService {
         'menu_item_id': it.menuItemId,
         'name': it.name,
         'unit_price': it.unitPrice,
+        if (it.portion != null) ...{
+          'weight_grams': it.portion!.grams,
+          'paise_per_kg': it.portion!.paisePerKg,
+        },
         'quantity': it.quantity,
         'notes': it.notes,
       }).toList();
@@ -1187,13 +1181,25 @@ class SupabaseService {
         if (roleStr == 'cashier') role = StaffRole.cashier;
         if (roleStr == 'kitchen') role = StaffRole.kitchen;
 
+        final payTypeStr = row['pay_type']?.toString().toLowerCase() ?? 'monthly';
+        final payType = StaffPayType.values.firstWhere(
+          (p) => p.name == payTypeStr,
+          orElse: () => StaffPayType.monthly,
+        );
+
         list.add(
           StaffMember(
-            id: row['id']?.toString() ?? '',
+            id: row['staff_code']?.toString() ?? row['id']?.toString() ?? '',
             name: row['full_name']?.toString() ?? 'Staff Member',
             role: role,
             pin: '',
             avatarIcon: row['avatar_icon']?.toString() ?? '👤',
+            payType: payType,
+            baseSalary: ((row['base_salary'] ?? 0) as num).toDouble(),
+            overtimeHourlyRate: ((row['overtime_hourly_rate'] ?? 0) as num).toDouble(),
+            phone: row['phone']?.toString() ?? '',
+            isActive: (row['is_active'] ?? true) as bool,
+            joinedAt: row['joined_at'] != null ? DateTime.tryParse(row['joined_at'].toString()) : null,
           ),
         );
       }
@@ -1212,13 +1218,31 @@ class SupabaseService {
         'full_name': staff.name,
         'role': staff.role.name,
         'avatar_icon': staff.avatarIcon,
-        'is_active': true,
+        'phone': staff.phone,
+        'is_active': staff.isActive,
+        'pay_type': staff.payType.name,
+        'base_salary': staff.baseSalary,
+        'overtime_hourly_rate': staff.overtimeHourlyRate,
+        'joined_at': staff.joinedAt?.toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
       });
       return true;
     } catch (e) {
-      debugPrint('Error saving staff profile to Supabase: $e');
-      return false;
+      // Fallback if migration 013 columns are not yet applied on remote DB
+      try {
+        await _client!.from('staff_profiles').upsert({
+          'id': staff.id,
+          'full_name': staff.name,
+          'role': staff.role.name,
+          'avatar_icon': staff.avatarIcon,
+          'is_active': staff.isActive,
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+        return true;
+      } catch (inner) {
+        debugPrint('Error saving staff profile to Supabase: $inner');
+        return false;
+      }
     }
   }
 
@@ -1229,6 +1253,167 @@ class SupabaseService {
       return true;
     } catch (e) {
       debugPrint('Error deleting staff profile from Supabase: $e');
+      return false;
+    }
+  }
+
+  // --- 8B. STAFF PAYROLL (ATTENDANCE, ADJUSTMENTS & MONTHLY RUNS) ---
+  static Future<List<StaffAttendanceRecord>?> fetchStaffAttendance() async {
+    if (!isInitialized) return null;
+    try {
+      final data = await _client!
+          .from('staff_attendance')
+          .select()
+          .order('attendance_date', ascending: false);
+      return [
+        for (final row in data)
+          StaffAttendanceRecord.fromJson(Map<String, dynamic>.from(row as Map)),
+      ];
+    } catch (e) {
+      debugPrint('Staff attendance table unavailable or fetch failed: $e');
+      return null;
+    }
+  }
+
+  static Future<bool> upsertStaffAttendance(StaffAttendanceRecord record) async {
+    if (!isInitialized) return false;
+    try {
+      await _client!.from('staff_attendance').upsert({
+        'id': record.id,
+        'staff_id': record.staffId,
+        'attendance_date': record.dateKey,
+        'status': record.status.name,
+        'shift_name': record.shiftName,
+        'hours_worked': record.hoursWorked,
+        'overtime_hours': record.overtimeHours,
+        'notes': record.notes,
+        'marked_by': record.markedBy,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, onConflict: 'staff_id,attendance_date');
+      return true;
+    } catch (e) {
+      debugPrint('Error saving staff attendance to Supabase: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> deleteStaffAttendance(String id) async {
+    if (!isInitialized) return false;
+    try {
+      await _client!.from('staff_attendance').delete().eq('id', id);
+      return true;
+    } catch (e) {
+      debugPrint('Error deleting staff attendance in Supabase: $e');
+      return false;
+    }
+  }
+
+  static Future<List<StaffAdjustment>?> fetchStaffAdjustments() async {
+    if (!isInitialized) return null;
+    try {
+      final data = await _client!
+          .from('staff_adjustments')
+          .select()
+          .order('adjustment_date', ascending: false);
+      return [
+        for (final row in data)
+          StaffAdjustment.fromJson(Map<String, dynamic>.from(row as Map)),
+      ];
+    } catch (e) {
+      debugPrint('Staff adjustments table unavailable or fetch failed: $e');
+      return null;
+    }
+  }
+
+  static Future<bool> upsertStaffAdjustment(StaffAdjustment adj) async {
+    if (!isInitialized) return false;
+    try {
+      await _client!.from('staff_adjustments').upsert({
+        'id': adj.id,
+        'staff_id': adj.staffId,
+        'adjustment_type': adj.type.name,
+        'amount': adj.amount,
+        'adjustment_date': adj.date.toIso8601String(),
+        'reason': adj.reason,
+        'payment_mode': adj.paymentMode.name,
+        'is_settled': adj.isSettled,
+        'settled_in_payroll_id': adj.settledInPayrollId,
+        'updated_at': DateTime.now().toIso8601String(),
+      });
+      return true;
+    } catch (e) {
+      debugPrint('Error saving staff adjustment to Supabase: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> deleteStaffAdjustment(String id) async {
+    if (!isInitialized) return false;
+    try {
+      await _client!.from('staff_adjustments').delete().eq('id', id);
+      return true;
+    } catch (e) {
+      debugPrint('Error deleting staff adjustment in Supabase: $e');
+      return false;
+    }
+  }
+
+  static Future<List<StaffPayrollEntry>?> fetchPayrollRuns() async {
+    if (!isInitialized) return null;
+    try {
+      final data = await _client!
+          .from('staff_payroll_runs')
+          .select()
+          .order('period_month', ascending: false);
+      return [
+        for (final row in data)
+          StaffPayrollEntry.fromJson(Map<String, dynamic>.from(row as Map)),
+      ];
+    } catch (e) {
+      debugPrint('Staff payroll runs table unavailable or fetch failed: $e');
+      return null;
+    }
+  }
+
+  static Future<bool> upsertPayrollRun(StaffPayrollEntry entry) async {
+    if (!isInitialized) return false;
+    try {
+      await _client!.from('staff_payroll_runs').upsert({
+        'id': entry.id,
+        'staff_id': entry.staffId,
+        'staff_name': entry.staffName,
+        'staff_role': entry.staffRole.name,
+        'period_month': entry.periodMonth,
+        'pay_type': entry.payType.name,
+        'base_salary': entry.baseSalary,
+        'total_days_in_period': entry.totalDaysInPeriod,
+        'present_days': entry.presentDays,
+        'half_days': entry.halfDays,
+        'absent_days': entry.absentDays,
+        'paid_leave_days': entry.paidLeaveDays,
+        'week_off_days': entry.weekOffDays,
+        'unmarked_days': entry.unmarkedDays,
+        'total_hours_worked': entry.totalHoursWorked,
+        'overtime_hours': entry.overtimeHours,
+        'earned_base_pay': entry.earnedBasePay,
+        'overtime_pay': entry.overtimePay,
+        'bonus_amount': entry.bonusAmount,
+        'gross_pay': entry.grossPay,
+        'advance_recovery': entry.advanceRecovery,
+        'deduction_amount': entry.deductionAmount,
+        'net_pay': entry.netPay,
+        'carry_forward_advance': entry.carryForwardAdvance,
+        'status': entry.status.name,
+        'payment_mode': entry.paymentMode.name,
+        'paid_at': entry.paidAt?.toIso8601String(),
+        'paid_by': entry.paidBy,
+        'transaction_ref': entry.transactionRef,
+        'notes': entry.notes,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, onConflict: 'staff_id,period_month');
+      return true;
+    } catch (e) {
+      debugPrint('Error saving payroll run to Supabase: $e');
       return false;
     }
   }

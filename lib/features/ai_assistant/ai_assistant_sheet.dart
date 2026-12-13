@@ -329,7 +329,7 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
           ),
         ],
         border: Border.all(
-          color: isDark ? const Color(0xFF2C2D31) : const Color(0xFFE2E8F0),
+          color: isDark ? AppColors.darkBorder : AppColors.border,
           width: 1,
         ),
       ),
@@ -360,7 +360,7 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF222428) : const Color(0xFFF1F5F9),
+                          color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: const Row(
@@ -396,10 +396,10 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E2024) : const Color(0xFFF8FAFC),
+        color: isDark ? AppColors.darkCard : AppColors.background,
         border: Border(
           bottom: BorderSide(
-            color: isDark ? const Color(0xFF2C2D31) : const Color(0xFFE2E8F0),
+            color: isDark ? AppColors.darkBorder : AppColors.border,
             width: 1,
           ),
         ),
@@ -500,9 +500,9 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
           final s = suggestions[i];
           return ActionChip(
             label: Text(s.label, style: const TextStyle(fontSize: 11.5)),
-            backgroundColor: isDark ? const Color(0xFF222428) : const Color(0xFFF1F5F9),
+            backgroundColor: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
             side: BorderSide(
-              color: isDark ? const Color(0xFF2C2D31) : const Color(0xFFE2E8F0),
+              color: isDark ? AppColors.darkBorder : AppColors.border,
             ),
             padding: const EdgeInsets.symmetric(horizontal: 6),
             onPressed: () => _submitPrompt(s.prompt),
@@ -556,7 +556,7 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF222428) : const Color(0xFFF8FAFC),
+                color: isDark ? AppColors.darkSurface : AppColors.background,
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(4),
                   topRight: Radius.circular(16),
@@ -564,7 +564,7 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
                   bottomRight: Radius.circular(16),
                 ),
                 border: Border.all(
-                  color: isDark ? const Color(0xFF2C2D31) : const Color(0xFFE2E8F0),
+                  color: isDark ? AppColors.darkBorder : AppColors.border,
                 ),
               ),
               child: Text(
@@ -842,7 +842,7 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
       margin: const EdgeInsets.only(top: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A1C20) : const Color(0xFFF1F5F9),
+        color: isDark ? const Color(0xFF1A1C20) : AppColors.surfaceSecondary,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: action.color.withValues(alpha: 0.35),
@@ -935,7 +935,7 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
                 fontStyle: FontStyle.italic,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white : const Color(0xFF1E293B),
+                color: isDark ? Colors.white : AppColors.darkSurface,
               ),
               overflow: TextOverflow.ellipsis,
             ),
@@ -953,10 +953,10 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E2024) : Colors.white,
+        color: isDark ? AppColors.darkCard : Colors.white,
         border: Border(
           top: BorderSide(
-            color: isDark ? const Color(0xFF2C2D31) : const Color(0xFFE2E8F0),
+            color: isDark ? AppColors.darkBorder : AppColors.border,
             width: 1,
           ),
         ),
@@ -1008,10 +1008,10 @@ class _AiAssistantSheetState extends ConsumerState<AiAssistantSheet> with Single
               child: Container(
                 height: 42,
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF26282D) : const Color(0xFFF1F5F9),
+                  color: isDark ? const Color(0xFF26282D) : AppColors.surfaceSecondary,
                   borderRadius: BorderRadius.circular(21),
                   border: Border.all(
-                    color: isDark ? const Color(0xFF33353A) : const Color(0xFFE2E8F0),
+                    color: isDark ? const Color(0xFF33353A) : AppColors.border,
                   ),
                 ),
                 child: TextField(

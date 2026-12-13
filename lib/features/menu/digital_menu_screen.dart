@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
+import '../../core/brand_logo.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
 
@@ -22,41 +23,19 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
   void initState() {
     super.initState();
     Future.microtask(() {
+      if (!mounted) return;
       ref.read(menuProvider.notifier).syncWithCloud();
+      ref.read(menuCollectionsProvider.notifier).syncWithCloud();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final menuItems = ref.watch(menuProvider);
-    final collections = ref.watch(menuCollectionsProvider);
+    final visibleMenuItems = ref.watch(salesMenuProvider);
     final settings = ref.watch(settingsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final hiddenCollectionsLower = {
-      for (final c in collections)
-        if (!c.isActive) c.name.trim().toLowerCase(),
-    };
-    final visibleMenuItems = menuItems
-        .where((item) => !hiddenCollectionsLower.contains(item.category.trim().toLowerCase()))
-        .toList();
-
-    final orderedCategories = <String>[];
-    final seenLower = <String>{};
-    for (final col in collections) {
-      if (col.isActive && seenLower.add(col.name.trim().toLowerCase())) {
-        if (visibleMenuItems.any((e) => e.category.trim().toLowerCase() == col.name.trim().toLowerCase())) {
-          orderedCategories.add(col.name);
-        }
-      }
-    }
-    for (final item in visibleMenuItems) {
-      if (seenLower.add(item.category.trim().toLowerCase())) {
-        orderedCategories.add(item.category);
-      }
-    }
-
-    final categories = ['All', ...orderedCategories];
+    final categories = ref.watch(salesCategoriesProvider);
     final activeCategory = categories.contains(_selectedCategory) ? _selectedCategory : 'All';
 
     final filteredItems = visibleMenuItems.where((item) {
@@ -89,7 +68,7 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
                   : 'Contactless Digital Menu',
               style: TextStyle(
                 fontSize: 12,
-                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                color: AppColors.parchmentSecondary,
                 fontWeight: FontWeight.normal,
               ),
             ),
@@ -145,28 +124,19 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: isDark
-                        ? [const Color(0xFF1E293B), const Color(0xFF0F172A)]
-                        : [const Color(0xFFFFF7ED), const Color(0xFFFEF3C7)],
+                        ? [AppColors.darkSurface, AppColors.darkBackground]
+                        : [AppColors.cream, const Color(0xFFFEF3C7)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFFED7AA),
+                    color: isDark ? AppColors.darkBorder : AppColors.sand,
                   ),
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFE65100), Color(0xFFF59E0B)],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.menu_book, color: Colors.white, size: 26),
-                    ),
+                    const BrandLogo(size: 50),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
@@ -372,7 +342,7 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
                         ),
                       ),
                       Text(
-                        '₹${item.price.toStringAsFixed(0)}',
+                        item.priceLabel,
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.bold,
@@ -387,7 +357,7 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                          color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(

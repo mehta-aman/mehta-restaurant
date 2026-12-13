@@ -68,7 +68,7 @@ class AiReadOperationsService {
 
   // --- 1. SEARCH MENU ---
   static AiToolResult _searchMenu(Map<String, dynamic> args, dynamic ref) {
-    final List<MenuItem> menu = ref.read(menuProvider);
+    final List<MenuItem> menu = ref.read(catalogItemsProvider).where((MenuItem item)=>item.category.isNotEmpty).toList();
     final query = (args['query']?.toString() ?? '').toLowerCase().trim();
     final category = args['category']?.toString().toLowerCase().trim();
     final isVeg = args['is_veg'] as bool?;
@@ -115,7 +115,7 @@ class AiReadOperationsService {
     for (final it in matches.take(8)) {
       final vegIcon = it.isVeg ? '🟢 Veg' : '🔴 Non-Veg';
       final avail = it.isAvailable ? 'In Stock' : '❌ Out of Stock';
-      buffer.writeln('• ${it.name} (₹${it.price.toStringAsFixed(0)}) — ${it.category} • $vegIcon • $avail');
+      buffer.writeln('• ${it.name} (${it.priceLabel}) — ${it.category} • $vegIcon • $avail');
     }
     if (matches.length > 8) {
       buffer.writeln('... and ${matches.length - 8} more dishes.');
@@ -131,7 +131,7 @@ class AiReadOperationsService {
 
   // --- 2. LIST CATEGORIES ---
   static AiToolResult _listCategories(dynamic ref) {
-    final List<MenuItem> menu = ref.read(menuProvider);
+    final List<MenuItem> menu = ref.read(catalogItemsProvider).where((MenuItem item)=>item.category.isNotEmpty).toList();
     final categories = menu.map((m) => m.category).toSet().toList()..sort();
 
     final counts = <String, int>{};
