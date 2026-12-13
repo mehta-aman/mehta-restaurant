@@ -699,6 +699,28 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     _showPaymentCollectionDialog(context, customer);
                   },
                 ),
+                if (balance > 0) ...[
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.income.withValues(alpha: 0.14),
+                      foregroundColor: AppColors.income,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    ),
+                    icon: const Icon(Icons.done_all_rounded, size: 18),
+                    label: Text(
+                      'Settle Full (₹${balance.toStringAsFixed(2)})',
+                      style: WorkspaceHeader.actionStyle,
+                    ),
+                    onPressed: () {
+                      _showPaymentCollectionDialog(
+                        context,
+                        customer,
+                        prefillFullBalance: true,
+                      );
+                    },
+                  ),
+                ],
                 const SizedBox(width: 8),
 
                 TextButton.icon(
@@ -2147,12 +2169,27 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           isDense: true,
                         ),
                       ),
+                      if (error != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.red.withValues(alpha: 0.35)),
+                          ),
+                          child: Text(
+                            error!,
+                            style: const TextStyle(color: Colors.red, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
               actions: [
-                if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
                 TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
@@ -2199,10 +2236,16 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
   }
 
   // --- DIALOG 9: RECORD PAYMENT / SETTLEMENT ---
-  void _showPaymentCollectionDialog(BuildContext context, Customer customer) {
-    final amountController = TextEditingController();
-    final refController = TextEditingController();
+  void _showPaymentCollectionDialog(
+    BuildContext context,
+    Customer customer, {
+    bool prefillFullBalance = false,
+  }) {
     final currentBal = ref.read(ledgerProvider.notifier).getCustomerBalance(customer.id);
+    final amountController = TextEditingController(
+      text: prefillFullBalance && currentBal > 0 ? currentBal.toStringAsFixed(2) : '',
+    );
+    final refController = TextEditingController();
     String method = 'UPI';
 
     var saving = false;
@@ -2285,7 +2328,10 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                             label: Text('Full Settlement (₹${currentBal.toStringAsFixed(2)})'),
                             onPressed: () {
                               setModalState(() {
-                                amountController.text = currentBal.toStringAsFixed(2);
+                                final fullText = currentBal.toStringAsFixed(2);
+                                amountController.text = fullText;
+                                amountController.selection = TextSelection.collapsed(offset: fullText.length);
+                                error = null;
                               });
                             },
                           ),
@@ -2336,12 +2382,27 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           isDense: true,
                         ),
                       ),
+                      if (error != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.red.withValues(alpha: 0.35)),
+                          ),
+                          child: Text(
+                            error!,
+                            style: const TextStyle(color: Colors.red, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
               actions: [
-                if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
                 TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Cancel')),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(

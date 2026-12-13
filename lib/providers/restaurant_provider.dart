@@ -1381,7 +1381,7 @@ class LedgerNotifier extends Notifier<List<LedgerEntry>> {
           e.referenceNumber.trim().toLowerCase() == reference.toLowerCase())) {
         return fail('Reference $reference is already recorded. Check payment history.');
       }
-      if (amount > getCustomerBalance(customerId)) {
+      if ((amount * 100).round() > (getCustomerBalance(customerId) * 100).round()) {
         return fail('Payment exceeds the outstanding balance.');
       }
       final draft = pending ?? LedgerEntry(
@@ -1416,8 +1416,13 @@ class LedgerNotifier extends Notifier<List<LedgerEntry>> {
       _revision++;
       state = [entry, ...state.where((e) => e.id != entry.id)];
       final balance = receipt?.newBalance ?? getCustomerBalance(customerId);
-      if (balance != getCustomerBalance(customerId)) await syncWithCloud();
-      final warning = balance != getCustomerBalance(customerId) ? ' Refresh ledger to reconcile.' : '';
+      final localBalance = getCustomerBalance(customerId);
+      final balanceMismatch = (balance * 100).round() != (localBalance * 100).round();
+      if (balanceMismatch) await syncWithCloud();
+      final finalLocalBalance = getCustomerBalance(customerId);
+      final warning = (balance * 100).round() != (finalLocalBalance * 100).round()
+          ? ' Refresh ledger to reconcile.'
+          : '';
       final status = receipt?.replay == true ? 'Already recorded' : 'Recorded';
       return (success: true, message: '$status ₹${amount.toStringAsFixed(2)} • $reference.$warning', balance: balance);
     } finally {

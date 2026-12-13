@@ -1101,28 +1101,179 @@ class SupabaseService {
         'p_reference_number': reference,
         'p_description': description,
       }).timeout(const Duration(seconds: 20));
-      if (res is Map && res['success'] == true && res['customer_id'] == customerId &&
+      final parsed = _parseSettlementReceipt(res, customerId: customerId, amount: amount, reference: reference);
+      if (parsed != null) return parsed;
+    } on PostgrestException catch (error) {
+      if (error.code == 'PGRST202' || error.code == '42883') {
+        return _recordKhataSettlementLegacyRpc(
+          client,
+          customerId: customerId,
+          amount: amount,
+          paymentMethod: paymentMethod,
+          reference: reference,
+          description: description,
+        );
+      }
+      if (error.code == 'P0001') {
+        return SettlementReceipt.failure(
+          error.message.trim().isNotEmpty
+              ? error.message
+              : 'Payment rejected. Check the balance and reference.',
+          rejected: true,
+        );
+      }
+    } catch (error) {
+      debugPrint('Settlement confirmation unavailable: ${error.runtimeType}');
+    }
+    return const SettlementReceipt.failure('Payment unconfirmed. Check history before retrying.');
+  }
+
+  static SettlementReceipt? _parseSettlementReceipt(
+    dynamic res, {
+    required String customerId,
+    required double amount,
+    required String reference,
+  }) {
+    if (res is Map &&
+        res['success'] == true &&
+        res['customer_id'] == customerId &&
+        res['reference_number']?.toString().toLowerCase() == reference.toLowerCase() &&
+        _sameMoney(res['amount_settled'], amount) &&
+        res['new_balance'] is num &&
+        res['entry_id'] is String &&
+        (res['entry_id'] as String).isNotEmpty) {
+      final date = DateTime.tryParse(res['date'].toString());
+      final balance = (res['new_balance'] as num).toDouble();
+      if (date != null && balance.isFinite) {
+        return SettlementReceipt(
+          entryId: res['entry_id'] as String,
+          date: date.toLocal(),
+          newBalance: balance,
+          replay: res['idempotent_replay'] == true,
+        );
+      }
+    }
+    return null;
+  }
+
+  static int _sumLedgerBalancePaise(List<dynamic> rows) {
+    var paise = 0;
+    for (final row in rows) {
+      final amt = ((row['amount'] as num?)?.toDouble() ?? 0.0) * 100;
+      final rounded = amt.round();
+      paise += (row['type']?.toString() == 'debit') ? rounded : -rounded;
+    }
+    return paise;
+  }
+
+  /// Fallback when migration 010 (`record_khata_settlement_v2`) is not yet applied
+  /// and the database exposes the original `record_khata_settlement` RPC.
+  static Future<SettlementReceipt> _recordKhataSettlementLegacyRpc(
+    SupabaseClient client, {
+    required String customerId,
+    required double amount,
+    required String paymentMethod,
+    required String reference,
+    required String description,
+  }) async {
+    try {
+      final existingRows = await client
+          .from('ledger_entries')
+          .select('id, type, amount, reference_type, reference_number, description, date')
+          .eq('customer_id', customerId)
+          .timeout(const Duration(seconds: 15));
+
+      final balancePaise = _sumLedgerBalancePaise(existingRows);
+      final amountPaise = (amount * 100).round();
+
+      for (final row in existingRows) {
+        final refType = row['reference_type']?.toString() ?? '';
+        final refNum = row['reference_number']?.toString().trim().toLowerCase() ?? '';
+        if (refType == 'PAYMENT' && refNum == reference.toLowerCase()) {
+          final rowAmt = (((row['amount'] as num?)?.toDouble() ?? 0.0) * 100).round();
+          final rowDesc = row['description']?.toString();
+          final rowDate = DateTime.tryParse(row['date']?.toString() ?? '')?.toLocal();
+          final rowId = row['id']?.toString() ?? '';
+          if (row['type'] == 'credit' &&
+              rowAmt == amountPaise &&
+              rowDesc == description &&
+              rowId.isNotEmpty &&
+              rowDate != null) {
+            return SettlementReceipt(
+              entryId: rowId,
+              date: rowDate,
+              newBalance: balancePaise / 100,
+              replay: true,
+            );
+          }
+          return const SettlementReceipt.failure('Conflicting payment reference.', rejected: true);
+        }
+      }
+
+      if (amountPaise > balancePaise) {
+        return const SettlementReceipt.failure('Payment exceeds outstanding balance.', rejected: true);
+      }
+
+      final res = await client.rpc('record_khata_settlement', params: {
+        'p_customer_id': customerId,
+        'p_amount': amount,
+        'p_payment_method': paymentMethod,
+        'p_reference_number': reference,
+        'p_description': description,
+        'p_staff_id': null,
+      }).timeout(const Duration(seconds: 20));
+
+      final fullParsed = _parseSettlementReceipt(
+        res,
+        customerId: customerId,
+        amount: amount,
+        reference: reference,
+      );
+      if (fullParsed != null) return fullParsed;
+
+      if (res is Map &&
+          res['success'] == true &&
+          res['customer_id'] == customerId &&
           res['reference_number']?.toString().toLowerCase() == reference.toLowerCase() &&
-          _sameMoney(res['amount_settled'], amount) && res['new_balance'] is num &&
-          res['entry_id'] is String && (res['entry_id'] as String).isNotEmpty) {
-        final date = DateTime.tryParse(res['date'].toString());
-        final balance = (res['new_balance'] as num).toDouble();
-        if (date != null && balance.isFinite) {
+          _sameMoney(res['amount_settled'], amount)) {
+        final afterRows = await client
+            .from('ledger_entries')
+            .select('id, type, amount, reference_type, reference_number, date')
+            .eq('customer_id', customerId)
+            .timeout(const Duration(seconds: 15));
+        final inserted = afterRows
+            .where(
+              (r) =>
+                  r['reference_type']?.toString() == 'PAYMENT' &&
+                  (r['reference_number']?.toString().trim().toLowerCase() ?? '') ==
+                      reference.toLowerCase(),
+            )
+            .lastOrNull;
+        final insertedId = inserted?['id']?.toString() ?? '';
+        final insertedDate = DateTime.tryParse(inserted?['date']?.toString() ?? '')?.toLocal();
+        final newBalance = _sumLedgerBalancePaise(afterRows) / 100;
+        if (insertedId.isNotEmpty && insertedDate != null && newBalance.isFinite) {
           return SettlementReceipt(
-            entryId: res['entry_id'], date: date.toLocal(), newBalance: balance,
-            replay: res['idempotent_replay'] == true,
+            entryId: insertedId,
+            date: insertedDate,
+            newBalance: newBalance,
           );
         }
       }
     } on PostgrestException catch (error) {
-      if (error.code == 'PGRST202') {
+      if (error.code == 'PGRST202' || error.code == '42883') {
         return const SettlementReceipt.failure('Settlement service unavailable. Check migration 010.', rejected: true);
       }
       if (error.code == 'P0001') {
-        return const SettlementReceipt.failure('Payment rejected. Check the balance and reference.', rejected: true);
+        return SettlementReceipt.failure(
+          error.message.trim().isNotEmpty
+              ? error.message
+              : 'Payment rejected. Check the balance and reference.',
+          rejected: true,
+        );
       }
     } catch (error) {
-      debugPrint('Settlement confirmation unavailable: ${error.runtimeType}');
+      debugPrint('Legacy settlement fallback unavailable: ${error.runtimeType}');
     }
     return const SettlementReceipt.failure('Payment unconfirmed. Check history before retrying.');
   }

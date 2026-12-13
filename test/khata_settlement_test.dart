@@ -196,4 +196,38 @@ void main() {
       expect(find.text('Settle Selected'), findsNothing);
     },
   );
+
+  testWidgets('Full Settlement buttons prefill and submit exact outstanding balance', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    double? submittedAmount;
+    submit = (entry, mode) async {
+      submittedAmount = entry.amount;
+      return SettlementReceipt(
+        entryId: 'db-full-1',
+        date: DateTime.now(),
+        newBalance: 0,
+      );
+    };
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: AccountsScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Settle Full (₹2850.00)'));
+    await tester.pumpAndSettle();
+    expect(find.text('2850.00'), findsOneWidget);
+
+    await tester.tap(find.text('Save Settlement'));
+    await tester.pumpAndSettle();
+
+    expect(submittedAmount, 2850.0);
+    expect(ledger.getCustomerBalance('c1'), 0);
+    expect(find.text('Settle Full (₹2850.00)'), findsNothing);
+  });
 }
