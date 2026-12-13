@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -25,6 +26,8 @@ class SupabaseService {
   static bool _configurationError = false;
   static String? lastCategoryError;
   static String? lastMenuError;
+  static String? lastSettingsError;
+  static const String _prefExtSettingsKey = 'mehta_settings_ext';
   static bool get requiresCloud => isInitialized || _configurationError;
   static bool get isInitialized => _client != null;
 
@@ -193,6 +196,35 @@ class SupabaseService {
   }
 
   // --- 1. RESTAURANT SETTINGS (Cloud Sync) ---
+  static Future<Map<String, dynamic>> _loadLocalExtSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefExtSettingsKey);
+      if (raw == null || raw.isEmpty) return const {};
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static Future<void> _saveLocalExtSettings(RestaurantSettings s) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefExtSettingsKey,
+        jsonEncode({
+          'tagline': s.tagline,
+          'email': s.email,
+          'service_charge_rate': s.serviceChargeRate,
+          'receipt_footer_note': s.receiptFooterNote,
+          'thermal_paper_width': s.thermalPaperWidth,
+          'auto_print_receipt': s.autoPrintReceipt,
+        }),
+      );
+    } catch (_) {}
+  }
+
   static Future<RestaurantSettings?> fetchRestaurantSettings() async {
     if (!isInitialized) return null;
     try {
@@ -203,26 +235,36 @@ class SupabaseService {
           .limit(1)
           .maybeSingle();
       if (data == null) return null;
+      final localExt = await _loadLocalExtSettings();
 
       return RestaurantSettings(
         id: data['id']?.toString() ?? '',
-        restaurantName: data['restaurant_name']?.toString() ?? 'Mehta Restaurant & Sweets',
-        tagline: data['tagline']?.toString() ?? 'Pure Veg Restaurant & Sweets',
+        restaurantName: data['restaurant_name']?.toString() ?? 'Mehta Restaurant',
+        tagline: data['tagline']?.toString() ??
+            localExt['tagline']?.toString() ??
+            'Since 1955 • Pure Veg Restaurant & Sweets',
         address: data['address']?.toString() ?? 'Main Road, Station Road Market',
         phone: data['phone']?.toString() ?? '+91 98290 12345',
-        email: data['email']?.toString() ?? '',
-        gstin: data['gstin']?.toString() ?? '08AAAAA0000A1Z5',
-        gstEnabled: data['gst_enabled'] as bool? ?? true,
+        email: data['email']?.toString() ?? localExt['email']?.toString() ?? '',
+        gstin: data['gstin']?.toString() ?? '',
+        gstEnabled: data['gst_enabled'] as bool? ?? false,
         taxRate: (data['tax_rate'] as num?)?.toDouble() ?? 5.0,
-        serviceChargeRate: (data['service_charge_rate'] as num?)?.toDouble() ?? 0.0,
+        serviceChargeRate: (data['service_charge_rate'] as num?)?.toDouble() ??
+            (localExt['service_charge_rate'] as num?)?.toDouble() ??
+            0.0,
         invoicePrefix: data['invoice_prefix']?.toString() ?? 'MR-',
         nextInvoiceNumber: (data['next_invoice_number'] as num?)?.toInt() ?? 1001,
         upiId: data['upi_id']?.toString() ?? 'mehtarestaurant@okhdfcbank',
         upiPayeeName: data['upi_payee_name']?.toString() ?? 'Mehta Restaurant',
         inventoryTrackingEnabled: data['inventory_tracking_enabled'] as bool? ?? false,
-        receiptFooterNote: data['receipt_footer_note']?.toString() ?? 'Thank you! Visit Again.',
-        thermalPaperWidth: (data['thermal_paper_width'] as num?)?.toInt() ?? 80,
-        autoPrintReceipt: data['auto_print_receipt'] as bool? ?? false,
+        receiptFooterNote: data['receipt_footer_note']?.toString() ??
+            localExt['receipt_footer_note']?.toString() ??
+            'Thank you! Visit Again.',
+        thermalPaperWidth: (data['thermal_paper_width'] as num?)?.toInt() ??
+            (localExt['thermal_paper_width'] as num?)?.toInt() ??
+            80,
+        autoPrintReceipt: data['auto_print_receipt'] as bool? ??
+            (localExt['auto_print_receipt'] as bool? ?? false),
       );
     } catch (e) {
       debugPrint('Error fetching settings from Supabase: $e');
@@ -231,11 +273,13 @@ class SupabaseService {
   }
 
   static Future<bool> saveRestaurantSettings(RestaurantSettings s) async {
+    await _saveLocalExtSettings(s);
     if (!isInitialized) return false;
+    lastSettingsError = null;
     try {
-      // 1. Try RPC save_restaurant_settings first (handles security definer and singleton)
+      // 1. Try RPC save_restaurant_settings first
       try {
-        final rpcRes = await _client!.rpc('save_restaurant_settings', params: {
+        await _client!.rpc('save_restaurant_settings', params: {
           'p_restaurant_name': s.restaurantName,
           'p_address': s.address,
           'p_phone': s.phone,
@@ -251,52 +295,73 @@ class SupabaseService {
           'p_email': s.email,
           'p_receipt_footer_note': s.receiptFooterNote,
           'p_thermal_paper_width': s.thermalPaperWidth,
+          'p_service_charge_rate': s.serviceChargeRate,
+          'p_auto_print_receipt': s.autoPrintReceipt,
         });
-        debugPrint('Settings updated via RPC save_restaurant_settings: $rpcRes');
         return true;
       } catch (rpcErr) {
         debugPrint('save_restaurant_settings RPC fallback to direct update: $rpcErr');
       }
 
-      // 2. Direct database update fallback
-      final Map<String, dynamic> row = {
+      final coreRow = <String, dynamic>{
         'restaurant_name': s.restaurantName,
-        'tagline': s.tagline,
         'address': s.address,
         'phone': s.phone,
-        'email': s.email,
         'gstin': s.gstin,
         'gst_enabled': s.gstEnabled,
         'tax_rate': s.taxRate,
-        'service_charge_rate': s.serviceChargeRate,
         'invoice_prefix': s.invoicePrefix,
         'next_invoice_number': s.nextInvoiceNumber,
         'upi_id': s.upiId,
         'upi_payee_name': s.upiPayeeName,
         'inventory_tracking_enabled': s.inventoryTrackingEnabled,
-        'receipt_footer_note': s.receiptFooterNote,
-        'thermal_paper_width': s.thermalPaperWidth,
-        'auto_print_receipt': s.autoPrintReceipt,
         'updated_at': DateTime.now().toIso8601String(),
       };
 
-      if (s.id.isNotEmpty) {
-        await _client!.from('restaurant_settings').update(row).eq('id', s.id);
-      } else {
-        final latest = await _client!
-            .from('restaurant_settings')
-            .select('id')
-            .order('updated_at', ascending: false)
-            .limit(1)
-            .maybeSingle();
-        if (latest != null && latest['id'] != null) {
-          await _client!.from('restaurant_settings').update(row).eq('id', latest['id']);
+      final fullRow = <String, dynamic>{
+        ...coreRow,
+        'tagline': s.tagline,
+        'email': s.email,
+        'service_charge_rate': s.serviceChargeRate,
+        'receipt_footer_note': s.receiptFooterNote,
+        'thermal_paper_width': s.thermalPaperWidth,
+        'auto_print_receipt': s.autoPrintReceipt,
+      };
+
+      Future<void> writeRow(Map<String, dynamic> payload) async {
+        String? targetId = s.id.isNotEmpty ? s.id : null;
+        if (targetId == null) {
+          final latest = await _client!
+              .from('restaurant_settings')
+              .select('id')
+              .order('updated_at', ascending: false)
+              .limit(1)
+              .maybeSingle();
+          targetId = latest?['id']?.toString();
+        }
+        if (targetId != null && targetId.isNotEmpty) {
+          await _client!.from('restaurant_settings').update(payload).eq('id', targetId);
         } else {
-          await _client!.from('restaurant_settings').insert(row);
+          await _client!.from('restaurant_settings').insert(payload);
+        }
+      }
+
+      try {
+        await writeRow(fullRow);
+      } on PostgrestException catch (e) {
+        if (e.code == '42703' || e.code == 'PGRST204') {
+          await writeRow(coreRow);
+        } else {
+          rethrow;
         }
       }
       return true;
+    } on PostgrestException catch (e) {
+      lastSettingsError = e.message;
+      debugPrint('Error saving settings to Supabase: $e');
+      return false;
     } catch (e) {
+      lastSettingsError = e.toString();
       debugPrint('Error saving settings to Supabase: $e');
       return false;
     }

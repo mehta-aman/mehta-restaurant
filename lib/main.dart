@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'core/app_typography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'features/dashboard/dashboard_screen.dart';
 import 'features/tables/tables_screen.dart';
 import 'features/kitchen/kitchen_screen.dart';
 import 'features/accounts/accounts_screen.dart';
+import 'features/menu/digital_menu_screen.dart';
 import 'features/menu/menu_management_screen.dart';
 import 'features/reports/reports_screen.dart';
 import 'features/staff/staff_screen.dart';
@@ -32,10 +34,24 @@ void main() async {
 class MehtaRestaurantApp extends ConsumerWidget {
   const MehtaRestaurantApp({super.key});
 
+  String? _resolveGuestMenuTable() {
+    if (!kIsWeb) return null;
+    final base = Uri.base;
+    if (base.path == '/menu' || base.path == '/guest-menu') {
+      return base.queryParameters['table'] ?? '';
+    }
+    if (base.fragment.startsWith('/menu')) {
+      final fragUri = Uri.tryParse(base.fragment.startsWith('/') ? 'http://localhost${base.fragment}' : base.fragment);
+      return fragUri?.queryParameters['table'] ?? '';
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
     final settings = ref.watch(settingsProvider);
+    final guestMenuTable = _resolveGuestMenuTable();
 
     return MaterialApp(
       title: settings.restaurantName.isNotEmpty ? settings.restaurantName : 'Mehta Restaurant',
@@ -43,7 +59,9 @@ class MehtaRestaurantApp extends ConsumerWidget {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
-      home: const MainNavigationShell(),
+      home: guestMenuTable != null
+          ? DigitalMenuScreen(tableNumber: guestMenuTable.isEmpty ? null : guestMenuTable)
+          : const MainNavigationShell(),
     );
   }
 }
@@ -653,7 +671,9 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
           if (isDesktop) const SizedBox(width: 10),
           Expanded(
             child: Text(
-              AppConstants.appName,
+              ref.watch(settingsProvider).restaurantName.isNotEmpty
+                  ? ref.watch(settingsProvider).restaurantName
+                  : AppConstants.appName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: ink, fontWeight: FontWeight.bold),

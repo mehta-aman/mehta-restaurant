@@ -1,3 +1,47 @@
+const String kDynamicSettingsFixSql = r'''-- Migration 015: Dynamic settings columns & RLS
+CREATE TABLE IF NOT EXISTS public.restaurant_settings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    restaurant_name TEXT DEFAULT 'Mehta Restaurant',
+    tagline TEXT DEFAULT 'Since 1955 • Pure Veg Restaurant & Sweets',
+    address TEXT DEFAULT 'Main Road, Station Road Market',
+    phone TEXT DEFAULT '+91 98290 12345',
+    email TEXT DEFAULT '',
+    gstin TEXT DEFAULT '',
+    gst_enabled BOOLEAN DEFAULT false,
+    tax_rate NUMERIC DEFAULT 5.0,
+    service_charge_rate NUMERIC DEFAULT 0.0,
+    invoice_prefix TEXT DEFAULT 'MR-',
+    next_invoice_number INT DEFAULT 1001,
+    upi_id TEXT DEFAULT 'mehtarestaurant@okhdfcbank',
+    upi_payee_name TEXT DEFAULT 'Mehta Restaurant',
+    inventory_tracking_enabled BOOLEAN DEFAULT false,
+    receipt_footer_note TEXT DEFAULT 'Thank you! Visit Again.',
+    thermal_paper_width INT DEFAULT 80,
+    auto_print_receipt BOOLEAN DEFAULT false,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+ALTER TABLE public.restaurant_settings
+    ADD COLUMN IF NOT EXISTS tagline TEXT DEFAULT 'Since 1955 • Pure Veg Restaurant & Sweets',
+    ADD COLUMN IF NOT EXISTS email TEXT DEFAULT '',
+    ADD COLUMN IF NOT EXISTS service_charge_rate NUMERIC DEFAULT 0.0,
+    ADD COLUMN IF NOT EXISTS receipt_footer_note TEXT DEFAULT 'Thank you! Visit Again.',
+    ADD COLUMN IF NOT EXISTS thermal_paper_width INT DEFAULT 80,
+    ADD COLUMN IF NOT EXISTS auto_print_receipt BOOLEAN DEFAULT false;
+
+ALTER TABLE public.restaurant_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public Access Settings" ON public.restaurant_settings;
+DROP POLICY IF EXISTS "Public Access Restaurant Settings" ON public.restaurant_settings;
+DROP POLICY IF EXISTS "settings_read_policy" ON public.restaurant_settings;
+DROP POLICY IF EXISTS "settings_write_policy" ON public.restaurant_settings;
+CREATE POLICY "Public Access Restaurant Settings"
+    ON public.restaurant_settings FOR ALL
+    USING (true)
+    WITH CHECK (true);
+
+NOTIFY pgrst, 'reload schema';
+''';
+
 /// Idempotent SQL fix script for Menu Collections (`menu_categories` RLS, RPCs, backfill & category_id repair)
 const String kMenuCollectionsFixSql = r'''-- Migration 014: Fix menu_categories RLS, transactional collection RPCs, missing collection backfill,
 -- and mismatched menu_items.category_id references for online Cloud Sync.
@@ -1951,4 +1995,4 @@ $$;
 -- Existing products remain priced per item. For weighed products price is INR per kg.
 ALTER TABLE public.menu_items
   ADD COLUMN IF NOT EXISTS sold_by_weight boolean NOT NULL DEFAULT false;
-''' '\n$kMenuCollectionsFixSql';
+''' '\n$kMenuCollectionsFixSql\n$kDynamicSettingsFixSql';

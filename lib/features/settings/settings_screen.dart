@@ -108,10 +108,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
-  void _saveAllSettings() {
+  bool _isSavingSettings = false;
+
+  Future<void> _saveAllSettings() async {
+    if (_isSavingSettings) return;
+    setState(() => _isSavingSettings = true);
     final tax = double.tryParse(_taxRateController.text.trim()) ?? 5.0;
     final serviceCharge = double.tryParse(_serviceChargeController.text.trim()) ?? 0.0;
-    ref.read(settingsProvider.notifier).updateSettings(
+    final saved = await ref.read(settingsProvider.notifier).updateSettings(
           name: _nameController.text.trim(),
           tagline: _taglineController.text.trim(),
           address: _addressController.text.trim(),
@@ -127,11 +131,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           thermalPaperWidth: _selectedPaperWidth,
           autoPrintReceipt: _autoPrintReceipt,
         );
+    if (!mounted) return;
+    setState(() => _isSavingSettings = false);
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Settings saved & synced.'),
-        backgroundColor: AppColors.statusAvailable,
+      SnackBar(
+        content: Text(
+          saved
+              ? 'Settings saved & synced.'
+              : 'Database sync failed: ${SupabaseService.lastSettingsError ?? "Check connection and migration 015."}',
+        ),
+        backgroundColor: saved ? AppColors.statusAvailable : AppColors.expense,
       ),
     );
   }
@@ -181,12 +191,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             actions: [
               if (showSaveInHeader)
                 FilledButton.icon(
-                  icon: const Icon(Icons.save_outlined, size: 17),
+                  icon: _isSavingSettings
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.save_outlined, size: 17),
                   label: Text(
                     isCompact ? 'Save' : 'Save Changes',
                     style: WorkspaceHeader.actionStyle,
                   ),
-                  onPressed: _saveAllSettings,
+                  onPressed: _isSavingSettings ? null : _saveAllSettings,
                 ),
             ],
           ),
@@ -509,6 +525,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            icon: const Icon(Icons.save_outlined, size: 18),
+            label: Text(_isSavingSettings ? 'Saving...' : 'Save Brand & Contact Settings'),
+            onPressed: _isSavingSettings ? null : _saveAllSettings,
+          ),
+        ),
       ],
     );
   }
@@ -557,7 +582,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     Switch(
                       value: settings.gstEnabled,
                       activeThumbColor: AppColors.primary,
-                      onChanged: (val) => ref.read(settingsProvider.notifier).toggleGst(val),
+                      onChanged: (val) async {
+                        final saved = await ref.read(settingsProvider.notifier).toggleGst(val);
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              saved
+                                  ? (val
+                                        ? 'GST (${settings.taxRate}%) enabled on active & new bills.'
+                                        : 'GST turned OFF — removed from active & new bills.')
+                                  : 'Could not sync GST setting to database.',
+                            ),
+                            backgroundColor: saved ? AppColors.statusAvailable : AppColors.expense,
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -745,6 +786,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            icon: const Icon(Icons.save_outlined, size: 18),
+            label: Text(_isSavingSettings ? 'Saving...' : 'Save Billing & UPI Settings'),
+            onPressed: _isSavingSettings ? null : _saveAllSettings,
           ),
         ),
       ],
@@ -1007,8 +1057,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               value: settings.inventoryTrackingEnabled,
               activeThumbColor: AppColors.primary,
-              onChanged: (val) {
-                ref.read(settingsProvider.notifier).toggleInventoryTracking(val);
+              onChanged: (val) async {
+                final saved = await ref.read(settingsProvider.notifier).toggleInventoryTracking(val);
+                if (!context.mounted) return;
+                if (!saved) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not sync inventory setting to database.'),
+                      backgroundColor: AppColors.expense,
+                    ),
+                  );
+                }
               },
             ),
           ),
@@ -1317,6 +1376,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       Clipboard.setData(const ClipboardData(text: kMenuCollectionsFixSql));
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Collection Fix SQL (014) copied to clipboard.')),
+                      );
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.tune_rounded, size: 17),
+                    label: const Text('Copy Settings Fix SQL (015)'),
+                    onPressed: () {
+                      Clipboard.setData(const ClipboardData(text: kDynamicSettingsFixSql));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Settings Fix SQL (015) copied to clipboard.')),
                       );
                     },
                   ),

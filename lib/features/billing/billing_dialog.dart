@@ -28,9 +28,16 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
   int _splitCount = 2;
   late List<PayerSplit> _splits;
 
-  void _recomputeSplits(int count) {
+  Order _effectiveOrder(RestaurantSettings settings) {
+    final targetRate = settings.gstEnabled ? settings.taxRate : 0.0;
+    if (widget.order.taxRate == targetRate) return widget.order;
+    return widget.order.copyWith(taxRate: targetRate);
+  }
+
+  void _recomputeSplits(int count, [Order? sourceOrder]) {
     _splitCount = count;
-    final total = widget.order.grandTotal;
+    final order = sourceOrder ?? _effectiveOrder(ref.read(settingsProvider));
+    final total = order.grandTotal;
     final eachAmt = double.parse((total / count).toStringAsFixed(2));
     _splits = List.generate(count, (index) {
       final isLast = index == count - 1;
@@ -48,14 +55,15 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.order.customerName ?? '');
-    _phoneController = TextEditingController(text: widget.order.customerPhone ?? '');
+    final initialOrder = _effectiveOrder(ref.read(settingsProvider));
+    _nameController = TextEditingController(text: initialOrder.customerName ?? '');
+    _phoneController = TextEditingController(text: initialOrder.customerPhone ?? '');
 
     // Default to full UPI
     _cashController = TextEditingController(text: '0');
-    _upiController = TextEditingController(text: widget.order.grandTotal.toStringAsFixed(2));
+    _upiController = TextEditingController(text: initialOrder.grandTotal.toStringAsFixed(2));
     _creditController = TextEditingController(text: '0');
-    _recomputeSplits(2);
+    _recomputeSplits(2, initialOrder);
   }
 
   @override
@@ -75,7 +83,19 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
-    final total = widget.order.grandTotal;
+    ref.listen<RestaurantSettings>(settingsProvider, (prev, next) {
+      if (prev?.gstEnabled != next.gstEnabled || prev?.taxRate != next.taxRate) {
+        final updatedOrder = _effectiveOrder(next);
+        setState(() {
+          _recomputeSplits(_splitCount, updatedOrder);
+          if (_cashController.text == '0' && _creditController.text == '0') {
+            _upiController.text = updatedOrder.grandTotal.toStringAsFixed(2);
+          }
+        });
+      }
+    });
+    final activeOrder = _effectiveOrder(settings);
+    final total = activeOrder.grandTotal;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final cash = double.tryParse(_cashController.text) ?? 0.0;
@@ -245,14 +265,14 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
                         ],
                       ),
                     ],
-                    if (settings.gstEnabled && widget.order.taxAmount > 0) ...[
+                    if (settings.gstEnabled && activeOrder.taxAmount > 0) ...[
                       const SizedBox(height: 4),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Flexible(child: Text('GST (${settings.taxRate}%):', overflow: TextOverflow.ellipsis)),
                           const SizedBox(width: 8),
-                          Text('₹${widget.order.taxAmount.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text('₹${activeOrder.taxAmount.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ],
@@ -894,14 +914,14 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
 
                             if (_saving) return;
                             final draft = Invoice(
-                              id: widget.order.id,
+                              id: activeOrder.id,
                               invoiceNumber: '',
-                              tableNumber: widget.order.tableNumber,
+                              tableNumber: activeOrder.tableNumber,
                               customerName: custName.isNotEmpty ? custName : null,
                               customerPhone: custPhone.isNotEmpty ? custPhone : null,
-                              items: widget.order.items,
-                              subtotal: widget.order.subtotal,
-                              taxAmount: widget.order.taxAmount,
+                              items: activeOrder.items,
+                              subtotal: activeOrder.subtotal,
+                              taxAmount: activeOrder.taxAmount,
                               grandTotal: total,
                               cashPaid: netCash,
                               upiPaid: netUpi,
@@ -912,7 +932,7 @@ class _BillingDialogState extends ConsumerState<BillingDialog> {
 
                             setState(() => _saving = true);
                             final invoice = await ref.read(invoicesProvider.notifier)
-                                .checkout(widget.order, draft);
+                                .checkout(activeOrder, draft);
                             if (!context.mounted) return;
                             if (invoice == null) {
                               setState(() => _saving = false);

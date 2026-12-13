@@ -1035,6 +1035,202 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                       ),
                     ),
                   )
+                : isMobile
+                ? ListView.separated(
+                    padding: const EdgeInsets.only(bottom: 92),
+                    itemCount: filteredEntries.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, idx) {
+                      final entry = filteredEntries[idx];
+                      final isDebit = entry.type == LedgerType.debit;
+                      final dateFormat = DateFormat('dd MMM yyyy, hh:mm a');
+                      final isChecked = _selectedEntryIds.contains(entry.id);
+                      final statusColor = isDebit
+                          ? (isDark ? const Color(0xFFF87171) : Colors.red.shade700)
+                          : (isDark ? const Color(0xFF34D399) : AppColors.statusAvailable);
+                      final statusBg = isDebit
+                          ? (isDark ? const Color(0xFF4C0519) : Colors.red.shade50)
+                          : (isDark ? const Color(0xFF064E3B) : Colors.green.shade50);
+
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: isChecked
+                              ? (isDark ? Colors.indigo.withValues(alpha: 0.22) : Colors.indigo.shade50)
+                              : (isDark ? AppColors.darkCard : Colors.white),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isChecked
+                                ? Colors.indigo
+                                : (isDark ? AppColors.darkBorder : AppColors.border),
+                          ),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(10, 10, 8, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Top Row: Checkbox + Status Badge + Ref + Amount + Menu
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 28,
+                                  height: 28,
+                                  child: Checkbox(
+                                    value: isChecked,
+                                    visualDensity: VisualDensity.compact,
+                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    onChanged: (val) {
+                                      setState(() {
+                                        if (val == true) {
+                                          _selectedEntryIds.add(entry.id);
+                                        } else {
+                                          _selectedEntryIds.remove(entry.id);
+                                        }
+                                      });
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: statusBg,
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          isDebit ? 'PENDING BILL' : 'PAYMENT',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: statusColor,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        entry.referenceNumber,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${isDebit ? "+" : "-"}₹${entry.amount.toStringAsFixed(2)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                    color: statusColor,
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 32,
+                                  height: 32,
+                                  child: PopupMenuButton<String>(
+                                    icon: const Icon(Icons.more_vert, size: 18),
+                                    padding: EdgeInsets.zero,
+                                    tooltip: 'Bill Actions',
+                                    onSelected: (action) {
+                                      if (action == 'edit') {
+                                        _showEditBillDialog(context, entry);
+                                      } else if (action == 'delete') {
+                                        _showDeleteSingleBillDialog(context, entry);
+                                      }
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'edit',
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.edit_outlined, size: 16),
+                                            SizedBox(width: 8),
+                                            Text('Edit Bill / Entry'),
+                                          ],
+                                        ),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'delete',
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.delete_outline, size: 16, color: Colors.red),
+                                            SizedBox(width: 8),
+                                            Text('Delete Bill', style: TextStyle(color: Colors.red)),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+
+                            // Date & Reference Type Line (full visibility)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.calendar_today_outlined,
+                                    size: 13,
+                                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      '${dateFormat.format(entry.date)}  •  ${entry.referenceType}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Full Item Description Container (multi-line viewable)
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(left: 4, right: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(
+                                  color: isDark ? AppColors.darkBorder : AppColors.borderSubtle,
+                                ),
+                              ),
+                              child: Text(
+                                entry.description.trim().isNotEmpty
+                                    ? entry.description.trim()
+                                    : (isDebit ? 'Pending Khata Bill' : 'Payment Settlement'),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.35,
+                                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  )
                 : Card(
                     child: ListView.separated(
                       itemCount: filteredEntries.length,
@@ -1084,7 +1280,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                             title: Text(
                               entry.description,
                               style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                             subtitle: Text(

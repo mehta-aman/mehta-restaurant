@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdf/pdf.dart';
@@ -26,7 +27,15 @@ class TableQrCardsDialog extends ConsumerStatefulWidget {
 
 class _TableQrCardsDialogState extends ConsumerState<TableQrCardsDialog> {
   late String _selectedTable;
-  final String _baseHost = 'http://172.20.10.5:8080';
+  String get _baseHost {
+    if (kIsWeb &&
+        Uri.base.scheme.startsWith('http') &&
+        !Uri.base.host.contains('localhost') &&
+        !Uri.base.host.contains('127.0.0.1')) {
+      return Uri.base.origin;
+    }
+    return 'https://mehta-restaurant.web.app';
+  }
 
   @override
   void initState() {
@@ -201,34 +210,38 @@ class _TableQrCardsDialogState extends ConsumerState<TableQrCardsDialog> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.qr_code_2, color: AppColors.primary, size: 26),
                         ),
-                        child: const Icon(Icons.qr_code_2, color: AppColors.primary, size: 26),
-                      ),
-                      const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Table QR Code & Digital Menu',
-                            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Table QR Code & Digital Menu',
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                              ),
+                              Text(
+                                'Generate standees & contactless digital cards for ${widget.tables.length} tables',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            'Generate standees & contactless digital cards for ${widget.tables.length} tables',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),

@@ -16,21 +16,27 @@ class SettingsNotifier extends Notifier<RestaurantSettings> {
   @override
   RestaurantSettings build() => RestaurantSettings();
 
-  void toggleGst(bool enabled) {
+  Future<bool> toggleGst(bool enabled) async {
     state = state.copyWith(gstEnabled: enabled);
+    ref.read(ordersProvider.notifier).applyTaxSettings(
+      gstEnabled: state.gstEnabled,
+      taxRate: state.taxRate,
+    );
     if (SupabaseService.isInitialized) {
-      SupabaseService.saveRestaurantSettings(state);
+      return SupabaseService.saveRestaurantSettings(state);
     }
+    return true;
   }
 
-  void toggleInventoryTracking(bool enabled) {
+  Future<bool> toggleInventoryTracking(bool enabled) async {
     state = state.copyWith(inventoryTrackingEnabled: enabled);
     if (SupabaseService.isInitialized) {
-      SupabaseService.saveRestaurantSettings(state);
+      return SupabaseService.saveRestaurantSettings(state);
     }
+    return true;
   }
 
-  void updateSettings({
+  Future<bool> updateSettings({
     String? name,
     String? tagline,
     String? address,
@@ -46,7 +52,7 @@ class SettingsNotifier extends Notifier<RestaurantSettings> {
     String? receiptFooterNote,
     int? thermalPaperWidth,
     bool? autoPrintReceipt,
-  }) {
+  }) async {
     state = state.copyWith(
       restaurantName: name,
       tagline: tagline,
@@ -64,15 +70,24 @@ class SettingsNotifier extends Notifier<RestaurantSettings> {
       thermalPaperWidth: thermalPaperWidth,
       autoPrintReceipt: autoPrintReceipt,
     );
+    ref.read(ordersProvider.notifier).applyTaxSettings(
+      gstEnabled: state.gstEnabled,
+      taxRate: state.taxRate,
+    );
     if (SupabaseService.isInitialized) {
-      SupabaseService.saveRestaurantSettings(state);
+      return SupabaseService.saveRestaurantSettings(state);
     }
+    return true;
   }
 
   Future<void> syncWithCloud() async {
     final cloudSettings = await SupabaseService.fetchRestaurantSettings();
     if (cloudSettings != null) {
       state = cloudSettings;
+      ref.read(ordersProvider.notifier).applyTaxSettings(
+        gstEnabled: cloudSettings.gstEnabled,
+        taxRate: cloudSettings.taxRate,
+      );
     }
   }
 
@@ -925,6 +940,17 @@ class OrdersNotifier extends Notifier<Map<String, Order>> {
     };
   }
 
+  void applyTaxSettings({required bool gstEnabled, required double taxRate}) {
+    final targetRate = gstEnabled ? taxRate : 0.0;
+    if (state.isEmpty) return;
+    state = {
+      for (final entry in state.entries)
+        entry.key: entry.value.taxRate == targetRate
+            ? entry.value
+            : entry.value.copyWith(taxRate: targetRate),
+    };
+  }
+
   void transferOrder(String source, Order moved) {
     state = {...state}..remove(source)..[moved.tableNumber] = moved;
   }
@@ -996,6 +1022,40 @@ class OrdersNotifier extends Notifier<Map<String, Order>> {
     state = {
       ...state,
       tableNumber: order.copyWith(items: updatedItems),
+    };
+  }
+
+  void updateItemNotes(String tableNumber, String orderItemId, String? notes) {
+    final order = state[tableNumber];
+    if (order == null) return;
+    final trimmed = notes?.trim();
+    final updatedItems = [
+      for (final it in order.items)
+        if (it.id == orderItemId)
+          OrderItem(
+            id: it.id,
+            menuItemId: it.menuItemId,
+            name: it.name,
+            portion: it.portion,
+            unitPrice: it.unitPrice,
+            quantity: it.quantity,
+            notes: (trimmed != null && trimmed.isNotEmpty) ? trimmed : null,
+          )
+        else
+          it,
+    ];
+    state = {
+      ...state,
+      tableNumber: order.copyWith(items: updatedItems),
+    };
+  }
+
+  void clearOrderItems(String tableNumber) {
+    final order = state[tableNumber];
+    if (order == null) return;
+    state = {
+      ...state,
+      tableNumber: order.copyWith(items: const []),
     };
   }
 

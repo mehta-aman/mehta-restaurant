@@ -324,6 +324,14 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     required bool isDesktop,
     required double screenWidth,
   }) {
+    final settings = ref.watch(settingsProvider);
+    final brandName = (settings.restaurantName.trim().isNotEmpty
+            ? settings.restaurantName.trim()
+            : AppConstants.appName)
+        .toUpperCase();
+    final brandTagline = settings.tagline.trim().isNotEmpty
+        ? settings.tagline.trim()
+        : 'POS Terminal & Operations';
     final logoSize = isDesktop ? 132.0 : (screenWidth < 360 ? 84.0 : 102.0);
     final titleSize = isDesktop ? 34.0 : (screenWidth < 360 ? 22.0 : 27.0);
     final titleColor = isDark ? AppColors.parchment : AppColors.maroonDeep;
@@ -353,7 +361,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
         ),
         SizedBox(height: isDesktop ? 20 : 14),
         Text(
-          'MEHTA RESTAURANT',
+          brandName,
           textAlign: TextAlign.center,
           style: TextStyle(
             fontFamily: AppTypography.display,
@@ -389,7 +397,8 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
               ),
             ),
             Text(
-              'POS Terminal & Operations',
+              brandTagline,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: isDesktop ? 13 : 12,
                 color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
