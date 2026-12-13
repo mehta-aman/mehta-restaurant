@@ -411,7 +411,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                         ],
                                       ),
                                     ),
-                                    if (!inv.isVoided && currentStaff.canEditMenu)
+                                    if (!inv.isVoided &&
+                                        ref.read(rolePermissionsProvider).isCapabilityAllowed(
+                                              currentStaff.role,
+                                              StaffCapability.manageBills,
+                                            ))
                                       const PopupMenuItem(
                                         value: 'void',
                                         child: Row(

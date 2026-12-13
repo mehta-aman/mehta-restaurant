@@ -15,6 +15,7 @@ import '../../services/printer_service.dart';
 import 'payroll_dialogs.dart';
 import 'payroll_preview.dart';
 import 'staff_switch_dialog.dart';
+import '../settings/dashboard_rules_sheet.dart';
 
 class StaffScreen extends ConsumerStatefulWidget {
   const StaffScreen({super.key});
@@ -48,11 +49,14 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   @override
   Widget build(BuildContext context) {
     final currentStaff = ref.watch(currentStaffProvider);
+    final roleRules = ref.watch(rolePermissionsProvider);
     final allStaff = ref.watch(staffDirectoryProvider);
     final attendance = ref.watch(attendanceProvider);
     final adjustments = ref.watch(payrollAdjustmentsProvider);
     final payrollRuns = ref.watch(payrollRunsProvider);
-    final canManage = currentStaff.canManagePayroll;
+    final isOwner = currentStaff.role == StaffRole.owner;
+    final canManage =
+        isOwner || roleRules.isCapabilityAllowed(currentStaff.role, StaffCapability.manageStaff);
 
     final visibleStaff = canManage
         ? allStaff
@@ -82,7 +86,10 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
 
     final filteredDirectory = visibleStaff.where((s) {
       final q = _searchQuery.toLowerCase();
-      return s.name.toLowerCase().contains(q) || s.roleDisplayName.toLowerCase().contains(q);
+      return s.name.toLowerCase().contains(q) ||
+          s.roleDisplayName.toLowerCase().contains(q) ||
+          s.designation.toLowerCase().contains(q) ||
+          s.phone.toLowerCase().contains(q);
     }).toList();
 
     return LayoutBuilder(
@@ -97,6 +104,19 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
             appBar: WorkspaceHeader(
               'Staff & Payroll',
               actions: [
+                if (isOwner)
+                  isMobile
+                      ? IconButton(
+                          tooltip: 'Dashboard Rules',
+                          icon: const Icon(Icons.admin_panel_settings_outlined),
+                          onPressed: () => showDashboardRulesDialog(context),
+                        )
+                      : OutlinedButton.icon(
+                          icon: const Icon(Icons.admin_panel_settings_outlined, size: 17),
+                          label: const Text('Dashboard Rules', style: WorkspaceHeader.actionStyle),
+                          onPressed: () => showDashboardRulesDialog(context),
+                        ),
+                if (isOwner) const SizedBox(width: 6),
                 if (canManage && allStaff.isNotEmpty)
                   IconButton(
                     tooltip: 'Payroll preview',
@@ -1341,7 +1361,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
-                hintText: 'Search staff by name or role...',
+                hintText: 'Search staff by name, role, or phone...',
                 prefixIcon: const Icon(Icons.search, size: 20),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 fillColor: AppColors.dynamicCard(context),
@@ -1366,9 +1386,9 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                       color: isDark ? AppColors.darkSurface : AppColors.surfaceSecondary,
                       child: const Row(
                         children: [
-                          Expanded(flex: 3, child: Text('Name', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
-                          Expanded(flex: 2, child: Text('Role', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
-                          Expanded(flex: 2, child: Text('Wage Setup', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
+                          Expanded(flex: 3, child: Text('Name & Access', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
+                          Expanded(flex: 2, child: Text('Role & Phone', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
+                          Expanded(flex: 2, child: Text('KYC & Wage', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
                           Expanded(flex: 1, child: Text('Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
                           Expanded(flex: 3, child: Text('Actions', textAlign: TextAlign.end, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
                         ],
@@ -1416,7 +1436,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                           ],
                                         ),
                                         Text(
-                                          '${staff.roleDisplayName} • ${staff.baseSalary > 0 ? "${_inr.format(staff.baseSalary)}${staff.payCycleUnit}" : "Unset wage"}',
+                                          '${staff.displayTitle} • ${staff.baseSalary > 0 ? "${_inr.format(staff.baseSalary)}${staff.payCycleUnit}" : "Unset wage"}',
                                           style: TextStyle(fontSize: 12, color: AppColors.dynamicTextMuted(context)),
                                         ),
                                       ],
@@ -1428,29 +1448,59 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  _tagChip(
+                                    staff.hasTerminalAccess ? 'Dashboard PIN' : 'Payroll Only',
+                                    staff.hasTerminalAccess ? AppColors.maroon : AppColors.warmGray,
+                                  ),
+                                  if (staff.phone.isNotEmpty)
+                                    _tagChip('📱 ${staff.phone}', AppColors.paymentUpi),
+                                  if (staff.maskedAadhaar.isNotEmpty)
+                                    _tagChip('🪪 ${staff.maskedAadhaar}', AppColors.bronzeGold),
+                                ],
+                              ),
+                              if (staff.residentialAddress.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  '🏠 ${staff.residentialAddress}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 11.5, color: AppColors.dynamicTextMuted(context)),
+                                ),
+                              ],
                               const SizedBox(height: 10),
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 6,
                                 children: [
+                                  OutlinedButton.icon(
+                                    icon: const Icon(Icons.badge_outlined, size: 15),
+                                    label: const Text('KYC Info', style: TextStyle(fontSize: 12)),
+                                    onPressed: () => _showStaffKycDialog(context, staff, canManage, currentStaff),
+                                  ),
                                   if (canManage)
                                     OutlinedButton.icon(
                                       icon: const Icon(Icons.edit_outlined, size: 15),
-                                      label: const Text('Edit Wage', style: TextStyle(fontSize: 12)),
+                                      label: const Text('Edit KYC & Wage', style: TextStyle(fontSize: 12)),
                                       onPressed: () => showStaffEditorDialog(
                                         context: context,
                                         ref: ref,
                                         existing: staff,
                                       ),
                                     ),
-                                  OutlinedButton.icon(
-                                    icon: const Icon(Icons.swap_horiz, size: 15),
-                                    label: const Text('Switch', style: TextStyle(fontSize: 12)),
-                                    onPressed: () => showDialog(
-                                      context: context,
-                                      builder: (_) => const StaffSwitchDialog(),
+                                  if (staff.hasTerminalAccess)
+                                    OutlinedButton.icon(
+                                      icon: const Icon(Icons.swap_horiz, size: 15),
+                                      label: const Text('Switch', style: TextStyle(fontSize: 12)),
+                                      onPressed: () => showDialog(
+                                        context: context,
+                                        builder: (_) => const StaffSwitchDialog(),
+                                      ),
                                     ),
-                                  ),
                                 ],
                               ),
                             ],
@@ -1476,10 +1526,21 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          staff.name,
-                                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-                                          overflow: TextOverflow.ellipsis,
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                staff.name,
+                                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            _tagChip(
+                                              staff.hasTerminalAccess ? 'Dashboard' : 'Payroll Only',
+                                              staff.hasTerminalAccess ? AppColors.maroon : AppColors.warmGray,
+                                            ),
+                                          ],
                                         ),
                                         if (isCurrentActive)
                                           Text(
@@ -1498,9 +1559,19 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                             ),
                             Expanded(
                               flex: 2,
-                              child: Text(
-                                staff.roleDisplayName,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    staff.displayTitle,
+                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                  ),
+                                  if (staff.phone.isNotEmpty)
+                                    Text(
+                                      staff.phone,
+                                      style: TextStyle(fontSize: 11.5, color: AppColors.dynamicTextMuted(context)),
+                                    ),
+                                ],
                               ),
                             ),
                             Expanded(
@@ -1515,7 +1586,9 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                                   ),
                                   Text(
-                                    staff.payTypeLabel,
+                                    staff.maskedAadhaar.isNotEmpty
+                                        ? 'Aadhaar: ${staff.maskedAadhaar}'
+                                        : staff.payTypeLabel,
                                     style: TextStyle(fontSize: 11, color: AppColors.dynamicTextMuted(context)),
                                   ),
                                 ],
@@ -1538,9 +1611,14 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                 spacing: 6,
                                 runSpacing: 6,
                                 children: [
+                                  IconButton(
+                                    tooltip: 'View KYC & Personal Info',
+                                    icon: const Icon(Icons.badge_outlined, size: 19),
+                                    onPressed: () => _showStaffKycDialog(context, staff, canManage, currentStaff),
+                                  ),
                                   if (canManage)
                                     IconButton(
-                                      tooltip: 'Edit Staff & Wage',
+                                      tooltip: 'Edit KYC & Wage',
                                       icon: const Icon(Icons.edit_outlined, size: 19),
                                       onPressed: () => showStaffEditorDialog(
                                         context: context,
@@ -1548,17 +1626,18 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                         existing: staff,
                                       ),
                                     ),
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  if (staff.hasTerminalAccess)
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      ),
+                                      icon: const Icon(Icons.swap_horiz, size: 15),
+                                      label: const Text('Switch', style: TextStyle(fontSize: 12)),
+                                      onPressed: () => showDialog(
+                                        context: context,
+                                        builder: (_) => const StaffSwitchDialog(),
+                                      ),
                                     ),
-                                    icon: const Icon(Icons.swap_horiz, size: 15),
-                                    label: const Text('Switch', style: TextStyle(fontSize: 12)),
-                                    onPressed: () => showDialog(
-                                      context: context,
-                                      builder: (_) => const StaffSwitchDialog(),
-                                    ),
-                                  ),
                                 ],
                               ),
                             ),
@@ -1825,5 +1904,140 @@ Status: *${entry.status.name.toUpperCase()}*
       case AttendanceStatus.weekOff:
         return 'WEEK OFF';
     }
+  }
+
+  Future<void> _showStaffKycDialog(
+    BuildContext context,
+    StaffMember staff,
+    bool canManage,
+    StaffMember actor,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Text(staff.avatarIcon, style: const TextStyle(fontSize: 22)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(staff.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5)),
+                  Text(
+                    staff.displayTitle,
+                    style: TextStyle(fontSize: 12, color: AppColors.dynamicTextMuted(context)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _kycRow(
+                  'Dashboard Access',
+                  staff.hasTerminalAccess ? 'Enabled (PIN Login Active)' : 'No Dashboard (Payroll & Attendance Only)',
+                ),
+                _kycRow('Phone / WhatsApp', staff.phone.isNotEmpty ? staff.phone : 'Not added'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _kycRow(
+                        'Aadhaar Card Number',
+                        staff.formattedAadhaar.isNotEmpty ? staff.formattedAadhaar : 'Not added',
+                      ),
+                    ),
+                    if (staff.formattedAadhaar.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Copy Aadhaar',
+                        icon: const Icon(Icons.copy, size: 17),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: staff.aadhaarNumber));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Aadhaar number copied.')),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+                _kycRow(
+                  'Residential Address',
+                  staff.residentialAddress.isNotEmpty ? staff.residentialAddress : 'Not added',
+                ),
+                _kycRow(
+                  'Emergency Contact',
+                  staff.emergencyContact.isNotEmpty ? staff.emergencyContact : 'Not added',
+                ),
+                _kycRow(
+                  'Joining Date',
+                  staff.joinedAt != null ? DateFormat('dd MMM yyyy').format(staff.joinedAt!) : 'Not set',
+                ),
+                _kycRow(
+                  'Salary / Wage',
+                  staff.baseSalary > 0
+                      ? '${_inr.format(staff.baseSalary)}${staff.payCycleUnit} (${staff.payTypeLabel})'
+                      : 'Not configured',
+                ),
+                if (staff.notes.isNotEmpty) _kycRow('Notes', staff.notes),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (canManage && staff.role != StaffRole.owner && staff.id != actor.id)
+            TextButton.icon(
+              icon: const Icon(Icons.delete_outline, color: AppColors.expense, size: 17),
+              label: const Text('Remove', style: TextStyle(color: AppColors.expense)),
+              onPressed: () {
+                Navigator.pop(ctx);
+                ref.read(staffDirectoryProvider.notifier).deleteStaff(staff.id);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Removed ${staff.name} from staff directory.')),
+                );
+              },
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          if (canManage)
+            FilledButton.icon(
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Edit KYC & Wage'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                showStaffEditorDialog(context: context, ref: ref, existing: staff);
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kycRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.dynamicTextMuted(context)),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
   }
 }

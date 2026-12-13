@@ -129,7 +129,7 @@ class _StaffSwitchDialogState extends ConsumerState<StaffSwitchDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final staffList = ref.watch(staffListProvider);
+    final staffList = ref.watch(terminalStaffProvider);
     final currentStaff = ref.watch(currentStaffProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -255,8 +255,16 @@ class _StaffSwitchDialogState extends ConsumerState<StaffSwitchDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Staff Team (Tap to switch):',
+          'Dashboard Profiles (Tap to switch):',
           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Only Owner, Father, Manager & Waiter terminal profiles are shown here.',
+          style: TextStyle(
+            fontSize: 11,
+            color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+          ),
         ),
         const SizedBox(height: 10),
         Container(
@@ -310,7 +318,7 @@ class _StaffSwitchDialogState extends ConsumerState<StaffSwitchDialog> {
                               ),
                             ),
                             Text(
-                              staff.roleDisplayName,
+                              staff.displayTitle,
                               style: TextStyle(
                                 fontSize: 11,
                                 color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,

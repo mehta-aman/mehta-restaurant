@@ -9,19 +9,21 @@ import '../../providers/restaurant_provider.dart';
 final _inr = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
 /// Dialog for adding a new staff member or editing an existing staff member's
-/// role, PIN, phone, and salary/wage configuration.
+/// personal KYC details, optional terminal dashboard access, and salary/wage setup.
 Future<void> showStaffEditorDialog({
   required BuildContext context,
   required WidgetRef ref,
   StaffMember? existing,
 }) async {
   final isEdit = existing != null;
-  final staffList = ref.read(staffDirectoryProvider);
   final nameCtrl = TextEditingController(text: existing?.name ?? '');
-  final pinCtrl = TextEditingController(
-    text: existing?.pin ?? '100${staffList.length + 1}',
-  );
+  final designationCtrl = TextEditingController(text: existing?.designation ?? '');
+  final pinCtrl = TextEditingController(text: existing?.pin ?? '');
   final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+  final aadhaarCtrl = TextEditingController(text: existing?.aadhaarNumber ?? '');
+  final addressCtrl = TextEditingController(text: existing?.residentialAddress ?? '');
+  final emergencyCtrl = TextEditingController(text: existing?.emergencyContact ?? '');
+  final notesCtrl = TextEditingController(text: existing?.notes ?? '');
   final salaryCtrl = TextEditingController(
     text: existing != null && existing.baseSalary > 0
         ? existing.baseSalary.toStringAsFixed(0)
@@ -33,9 +35,12 @@ Future<void> showStaffEditorDialog({
         : '',
   );
 
-  StaffRole selectedRole = existing?.role ?? StaffRole.waiter;
+  StaffRole selectedRole = existing?.role ?? StaffRole.kitchen;
   StaffPayType selectedPayType = existing?.payType ?? StaffPayType.monthly;
   bool isActive = existing?.isActive ?? true;
+  // Payroll-only helpers added by Owner do NOT require dashboard login unless turned ON
+  bool hasTerminalAccess = existing?.hasTerminalAccess ?? false;
+  DateTime joinedDate = existing?.joinedAt ?? DateTime.now();
   String? errorText;
 
   await showDialog<void>(
@@ -45,34 +50,55 @@ Future<void> showStaffEditorDialog({
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           title: Text(
-            isEdit ? 'Edit Staff & Wage' : 'Add Staff Member',
+            isEdit ? 'Edit Staff, KYC & Wage' : 'Add Staff Member',
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
           ),
           content: SizedBox(
-            width: 440,
+            width: 480,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const Text(
+                    'Personal & KYC Details',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: nameCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Full Name',
+                      labelText: 'Full Name *',
                       hintText: 'e.g. Ramesh Kumar',
+                      prefixIcon: Icon(Icons.person_outline, size: 19),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
-                        flex: 3,
+                        child: TextField(
+                          controller: designationCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Job Title / Designation',
+                            hintText: 'e.g. Helper, Cook, Steward',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
                         child: DropdownButtonFormField<StaffRole>(
                           initialValue: selectedRole,
                           isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Role'),
+                          decoration: const InputDecoration(labelText: 'Category / Role'),
                           items: StaffRole.values.map((r) {
-                            final label = r.name[0].toUpperCase() + r.name.substring(1);
+                            final label = switch (r) {
+                              StaffRole.owner => 'Owner',
+                              StaffRole.manager => 'Manager (Father)',
+                              StaffRole.cashier => 'Manager / Counter',
+                              StaffRole.waiter => 'Waiter',
+                              StaffRole.kitchen => 'Kitchen / Helper',
+                            };
                             return DropdownMenuItem(
                               value: r,
                               child: Text(label, overflow: TextOverflow.ellipsis),
@@ -83,31 +109,122 @@ Future<void> showStaffEditorDialog({
                           },
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: phoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Phone / WhatsApp',
+                            hintText: 'e.g. 9829012345',
+                            prefixIcon: Icon(Icons.phone_outlined, size: 18),
+                          ),
+                        ),
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
-                        flex: 2,
                         child: TextField(
-                          controller: pinCtrl,
-                          maxLength: 4,
+                          controller: aadhaarCtrl,
                           keyboardType: TextInputType.number,
+                          maxLength: 14,
                           decoration: const InputDecoration(
-                            labelText: '4-Digit PIN',
+                            labelText: 'Aadhaar Card No.',
+                            hintText: '12-digit number',
                             counterText: '',
+                            prefixIcon: Icon(Icons.badge_outlined, size: 18),
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   TextField(
-                    controller: phoneCtrl,
-                    keyboardType: TextInputType.phone,
+                    controller: addressCtrl,
+                    maxLines: 2,
                     decoration: const InputDecoration(
-                      labelText: 'Phone / WhatsApp (Optional)',
-                      hintText: 'e.g. 9829012345',
+                      labelText: 'Residential Address',
+                      hintText: 'House / Street / Locality / City',
+                      prefixIcon: Icon(Icons.home_outlined, size: 19),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: emergencyCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Emergency Contact',
+                            hintText: 'Family Name & Phone',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+                          ),
+                          icon: const Icon(Icons.event_outlined, size: 17),
+                          label: Text('Joined ${DateFormat('d MMM y').format(joinedDate)}', overflow: TextOverflow.ellipsis),
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: joinedDate,
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime(2035),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => joinedDate = picked);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'ID / Document Notes (Optional)',
+                      hintText: 'e.g. Aadhaar verified, morning shift helper',
                     ),
                   ),
                   const SizedBox(height: 14),
+                  const Divider(),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Dashboard & PIN Login Access',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text(
+                      'Keep OFF for helpers/cooks who only need payroll & attendance.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: hasTerminalAccess,
+                    onChanged: (val) => setDialogState(() => hasTerminalAccess = val),
+                  ),
+                  if (hasTerminalAccess) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: pinCtrl,
+                      maxLength: 4,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: '4-Digit Dashboard Login PIN *',
+                        hintText: 'e.g. 1004',
+                        counterText: '',
+                        prefixIcon: Icon(Icons.pin_outlined, size: 19),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
                   const Divider(),
                   const SizedBox(height: 8),
                   const Text(
@@ -186,7 +303,8 @@ Future<void> showStaffEditorDialog({
             ElevatedButton(
               onPressed: () {
                 final name = nameCtrl.text.trim();
-                final pin = pinCtrl.text.trim();
+                final cleanPin = pinCtrl.text.trim();
+                final cleanAadhaar = aadhaarCtrl.text.replaceAll(RegExp(r'\D'), '');
                 final salaryText = salaryCtrl.text.trim();
                 final otText = otCtrl.text.trim();
                 final salary = salaryText.isEmpty ? 0.0 : double.tryParse(salaryText);
@@ -194,6 +312,14 @@ Future<void> showStaffEditorDialog({
 
                 if (name.isEmpty) {
                   setDialogState(() => errorText = 'Staff name is required.');
+                  return;
+                }
+                if (cleanAadhaar.isNotEmpty && cleanAadhaar.length != 12) {
+                  setDialogState(() => errorText = 'Aadhaar number must be 12 digits (or leave blank).');
+                  return;
+                }
+                if (hasTerminalAccess && cleanPin.length != 4) {
+                  setDialogState(() => errorText = 'Enter a 4-digit PIN when Dashboard access is ON.');
                   return;
                 }
                 if (salary == null || salary < 0) {
@@ -209,23 +335,37 @@ Future<void> showStaffEditorDialog({
                   final updated = existing.copyWith(
                     name: name,
                     role: selectedRole,
-                    pin: pin.isEmpty ? existing.pin : pin,
+                    pin: hasTerminalAccess ? (cleanPin.isEmpty ? existing.pin : cleanPin) : '',
                     phone: phoneCtrl.text.trim(),
                     payType: selectedPayType,
                     baseSalary: salary,
                     overtimeHourlyRate: otRate,
                     isActive: isActive,
+                    joinedAt: joinedDate,
+                    hasTerminalAccess: hasTerminalAccess,
+                    designation: designationCtrl.text.trim(),
+                    aadhaarNumber: cleanAadhaar,
+                    residentialAddress: addressCtrl.text.trim(),
+                    emergencyContact: emergencyCtrl.text.trim(),
+                    notes: notesCtrl.text.trim(),
                   );
                   ref.read(staffDirectoryProvider.notifier).updateStaff(updated);
                 } else {
                   ref.read(staffDirectoryProvider.notifier).addStaff(
                         name: name,
                         role: selectedRole,
-                        pin: pin.isEmpty ? '100${staffList.length + 1}' : pin,
+                        pin: hasTerminalAccess ? cleanPin : '',
                         payType: selectedPayType,
                         baseSalary: salary,
                         overtimeHourlyRate: otRate,
                         phone: phoneCtrl.text.trim(),
+                        joinedAt: joinedDate,
+                        hasTerminalAccess: hasTerminalAccess,
+                        designation: designationCtrl.text.trim(),
+                        aadhaarNumber: cleanAadhaar,
+                        residentialAddress: addressCtrl.text.trim(),
+                        emergencyContact: emergencyCtrl.text.trim(),
+                        notes: notesCtrl.text.trim(),
                       );
                 }
                 Navigator.pop(ctx);

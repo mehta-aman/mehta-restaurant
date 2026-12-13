@@ -14,6 +14,7 @@ import '../menu/digital_menu_screen.dart';
 import '../tables/add_edit_table_dialog.dart';
 import '../tables/delete_table_dialog.dart';
 import '../tables/table_qr_dialog.dart';
+import 'dashboard_rules_sheet.dart';
 
 enum _SettingsSection {
   storeBrand('Store & Brand', Icons.storefront_outlined, 'Logo, name, contact & theme'),
@@ -526,6 +527,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        if (ref.watch(currentStaffProvider).role == StaffRole.owner) ...[
+          Card(
+            child: Padding(
+              padding: EdgeInsets.all(isCompact ? 16 : 22),
+              child: const DashboardRulesCard(),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         Align(
           alignment: Alignment.centerRight,
           child: FilledButton.icon(
@@ -1386,6 +1396,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       Clipboard.setData(const ClipboardData(text: kDynamicSettingsFixSql));
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Settings Fix SQL (015) copied to clipboard.')),
+                      );
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.admin_panel_settings_outlined, size: 17),
+                    label: const Text('Copy Staff KYC & Bell SQL (016)'),
+                    onPressed: () {
+                      Clipboard.setData(const ClipboardData(text: kStaffRulesWaiterCallSql));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Staff KYC & Waiter Call SQL (016) copied to clipboard.')),
                       );
                     },
                   ),

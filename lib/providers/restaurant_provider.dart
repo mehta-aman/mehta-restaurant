@@ -529,7 +529,9 @@ class MenuNotifier extends Notifier<List<MenuItem>> {
   }
 
   Future<bool> moveItemsToCollection(Set<String> ids, String collectionId) async {
-    if (!ref.read(currentStaffProvider).canEditMenu || ids.isEmpty) return false;
+    final staff = ref.read(currentStaffProvider);
+    final canEdit = ref.read(rolePermissionsProvider).isCapabilityAllowed(staff.role, StaffCapability.editMenu);
+    if (!canEdit || ids.isEmpty) return false;
     final target = ref.read(menuCollectionsProvider).where((c) => c.id == collectionId).firstOrNull;
     if (target == null || state.where((item) => ids.contains(item.id)).length != ids.length) {
       return false;
@@ -1753,6 +1755,8 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
         avatarIcon: '👑',
         payType: StaffPayType.monthly,
         baseSalary: 0,
+        hasTerminalAccess: true,
+        designation: 'Owner',
       ),
       StaffMember(
         id: 's2',
@@ -1762,6 +1766,8 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
         avatarIcon: '👔',
         payType: StaffPayType.monthly,
         baseSalary: 35000,
+        hasTerminalAccess: true,
+        designation: 'Father / Co-Owner',
       ),
       StaffMember(
         id: 's3',
@@ -1772,6 +1778,8 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
         payType: StaffPayType.monthly,
         baseSalary: 18000,
         overtimeHourlyRate: 90,
+        hasTerminalAccess: true,
+        designation: 'Manager',
       ),
       StaffMember(
         id: 's4',
@@ -1782,6 +1790,8 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
         payType: StaffPayType.monthly,
         baseSalary: 14000,
         overtimeHourlyRate: 70,
+        hasTerminalAccess: true,
+        designation: 'Waiter',
       ),
       StaffMember(
         id: 's5',
@@ -1792,6 +1802,8 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
         payType: StaffPayType.monthly,
         baseSalary: 13500,
         overtimeHourlyRate: 70,
+        hasTerminalAccess: false,
+        designation: 'Dining Helper / Steward',
       ),
       StaffMember(
         id: 's6',
@@ -1802,6 +1814,8 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
         payType: StaffPayType.monthly,
         baseSalary: 13500,
         overtimeHourlyRate: 70,
+        hasTerminalAccess: false,
+        designation: 'Dining Helper / Steward',
       ),
       StaffMember(
         id: 's7',
@@ -1812,6 +1826,8 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
         payType: StaffPayType.monthly,
         baseSalary: 24000,
         overtimeHourlyRate: 120,
+        hasTerminalAccess: false,
+        designation: 'Head Cook',
       ),
       StaffMember(
         id: 's8',
@@ -1822,6 +1838,8 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
         payType: StaffPayType.monthly,
         baseSalary: 15000,
         overtimeHourlyRate: 75,
+        hasTerminalAccess: false,
+        designation: 'Kitchen Helper',
       ),
     ];
   }
@@ -1855,12 +1873,19 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
   void addStaff({
     required String name,
     required StaffRole role,
-    required String pin,
+    String pin = '',
     StaffPayType payType = StaffPayType.monthly,
     double baseSalary = 0.0,
     double overtimeHourlyRate = 0.0,
     String phone = '',
     bool isActive = true,
+    bool hasTerminalAccess = false,
+    String designation = '',
+    String aadhaarNumber = '',
+    String residentialAddress = '',
+    String emergencyContact = '',
+    String notes = '',
+    DateTime? joinedAt,
   }) {
     String avatar = '🛎️';
     if (role == StaffRole.owner) avatar = '👑';
@@ -1872,14 +1897,20 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
       id: _uuid.v4(),
       name: name,
       role: role,
-      pin: pin,
+      pin: hasTerminalAccess ? pin : '',
       avatarIcon: avatar,
       payType: payType,
       baseSalary: baseSalary,
       overtimeHourlyRate: overtimeHourlyRate,
       phone: phone,
       isActive: isActive,
-      joinedAt: DateTime.now(),
+      joinedAt: joinedAt ?? DateTime.now(),
+      hasTerminalAccess: hasTerminalAccess,
+      designation: designation,
+      aadhaarNumber: aadhaarNumber,
+      residentialAddress: residentialAddress,
+      emergencyContact: emergencyContact,
+      notes: notes,
     );
 
     final next = [...state, newStaff];
@@ -1914,7 +1945,7 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
   Future<void> syncWithCloud() async {
     final cloudStaff = await SupabaseService.fetchStaffProfiles();
     if (cloudStaff != null && cloudStaff.isNotEmpty) {
-      // Preserve local compensation/PIN fields when remote DB lacks salary columns yet
+      // Preserve local compensation, PIN, and KYC fields when remote DB lacks migration 016/013 columns
       final localById = {for (final s in state) s.id: s};
       final merged = [
         for (final remote in cloudStaff)
@@ -1927,6 +1958,18 @@ class StaffDirectoryNotifier extends Notifier<List<StaffMember>> {
                   ? remote.overtimeHourlyRate
                   : localById[remote.id]!.overtimeHourlyRate,
               phone: remote.phone.isNotEmpty ? remote.phone : localById[remote.id]!.phone,
+              designation:
+                  remote.designation.isNotEmpty ? remote.designation : localById[remote.id]!.designation,
+              aadhaarNumber:
+                  remote.aadhaarNumber.isNotEmpty ? remote.aadhaarNumber : localById[remote.id]!.aadhaarNumber,
+              residentialAddress: remote.residentialAddress.isNotEmpty
+                  ? remote.residentialAddress
+                  : localById[remote.id]!.residentialAddress,
+              emergencyContact: remote.emergencyContact.isNotEmpty
+                  ? remote.emergencyContact
+                  : localById[remote.id]!.emergencyContact,
+              notes: remote.notes.isNotEmpty ? remote.notes : localById[remote.id]!.notes,
+              hasTerminalAccess: remote.hasTerminalAccess && localById[remote.id]!.hasTerminalAccess,
             )
           else
             remote,
@@ -1945,6 +1988,14 @@ final staffListProvider = Provider<List<StaffMember>>((ref) {
   return ref.watch(staffDirectoryProvider);
 });
 
+/// Only staff enabled for dashboard/PIN login (e.g., Owner, Father, Manager, Waiter)
+final terminalStaffProvider = Provider<List<StaffMember>>((ref) {
+  return ref
+      .watch(staffDirectoryProvider)
+      .where((s) => s.isActive && s.hasTerminalAccess)
+      .toList();
+});
+
 class StaffSessionNotifier extends Notifier<StaffMember?> {
   @override
   StaffMember? build() {
@@ -1958,7 +2009,9 @@ class StaffSessionNotifier extends Notifier<StaffMember?> {
 
   bool loginWithPin(String pin) {
     final staffList = ref.read(staffDirectoryProvider);
-    final match = staffList.where((s) => s.pin == pin).firstOrNull;
+    final match = staffList
+        .where((s) => s.isActive && s.hasTerminalAccess && s.pin.isNotEmpty && s.pin == pin)
+        .firstOrNull;
     if (match != null) {
       state = match;
       return true;
@@ -1998,6 +2051,215 @@ class CurrentStaffNotifier extends Notifier<StaffMember> {
 
 final currentStaffProvider = NotifierProvider<CurrentStaffNotifier, StaffMember>(CurrentStaffNotifier.new);
 
+// --- 8B. OWNER-MANAGED DASHBOARD RULES & PERMISSIONS ---
+class RolePermissionsNotifier extends Notifier<RolePermissionsConfig> {
+  static const _prefsKey = 'mehta_role_permissions_v1';
+
+  @override
+  RolePermissionsConfig build() {
+    if (!(!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST'))) {
+      Future.microtask(_loadFromPrefs);
+    }
+    return RolePermissionsConfig.defaults();
+  }
+
+  Future<void> _loadFromPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        state = RolePermissionsConfig.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _save(RolePermissionsConfig next) async {
+    if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefsKey, jsonEncode(next.toJson()));
+    } catch (_) {}
+    if (SupabaseService.isInitialized) {
+      await SupabaseService.saveRolePermissions(next);
+    }
+  }
+
+  Future<void> toggleModule(StaffRole role, DashboardModule module, bool enabled) async {
+    final next = state.withModuleToggled(role, module, enabled);
+    state = next;
+    await _save(next);
+  }
+
+  Future<void> toggleCapability(StaffRole role, StaffCapability capability, bool enabled) async {
+    final next = state.withCapabilityToggled(role, capability, enabled);
+    state = next;
+    await _save(next);
+  }
+
+  Future<void> resetRoleToDefault(StaffRole role) async {
+    if (role == StaffRole.owner) return;
+    final def = RolePermissionsConfig.defaults().rulesFor(role);
+    final nextMap = Map<StaffRole, RoleRuleSet>.from(state.rulesByRole);
+    nextMap[role] = def;
+    final next = RolePermissionsConfig(rulesByRole: nextMap);
+    state = next;
+    await _save(next);
+  }
+
+  Future<void> resetAllDefaults() async {
+    final next = RolePermissionsConfig.defaults();
+    state = next;
+    await _save(next);
+  }
+
+  Future<void> syncWithCloud() async {
+    final cloud = await SupabaseService.fetchRolePermissions();
+    if (cloud != null) {
+      state = cloud;
+      if (!(!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST'))) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_prefsKey, jsonEncode(cloud.toJson()));
+        } catch (_) {}
+      }
+    }
+  }
+}
+
+final rolePermissionsProvider =
+    NotifierProvider<RolePermissionsNotifier, RolePermissionsConfig>(RolePermissionsNotifier.new);
+
+// --- 8C. GUEST CALL WAITER BELL ALERTS ---
+class WaiterCallsNotifier extends Notifier<List<WaiterCall>> {
+  static const _prefsKey = 'mehta_waiter_calls_v1';
+
+  @override
+  List<WaiterCall> build() {
+    if (!(!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST'))) {
+      Future.microtask(_loadFromPrefs);
+    }
+    return const [];
+  }
+
+  Future<void> _loadFromPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final loaded = decoded
+          .map((e) => WaiterCall.fromJson(Map<String, dynamic>.from(e as Map)))
+          .where((c) => c.status != WaiterCallStatus.completed)
+          .toList();
+      if (loaded.isNotEmpty) {
+        state = loaded;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveToPrefs(List<WaiterCall> calls) async {
+    if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefsKey,
+        jsonEncode([for (final c in calls.take(25)) c.toJson()]),
+      );
+    } catch (_) {}
+  }
+
+  Future<WaiterCall> ringWaiter({
+    required String tableNumber,
+    String tableName = '',
+    String section = '',
+    String reason = 'Need Waiter',
+  }) async {
+    final call = WaiterCall(
+      id: _uuid.v4(),
+      tableNumber: tableNumber,
+      tableName: tableName,
+      section: section,
+      reason: reason.trim().isEmpty ? 'Need Waiter' : reason.trim(),
+      status: WaiterCallStatus.pending,
+      createdAt: DateTime.now(),
+    );
+
+    // Replace older pending calls from the same table so dashboards stay clean & focused
+    final filtered = state
+        .where((c) => !(c.tableNumber == tableNumber && c.status == WaiterCallStatus.pending))
+        .toList();
+    final next = [call, ...filtered];
+    state = next;
+    await _saveToPrefs(next);
+
+    if (SupabaseService.isInitialized) {
+      await SupabaseService.upsertWaiterCall(call);
+    }
+    return call;
+  }
+
+  Future<void> acknowledgeCall(String callId, {required String staffName}) async {
+    WaiterCall? updated;
+    final next = [
+      for (final c in state)
+        if (c.id == callId)
+          updated = c.copyWith(
+            status: WaiterCallStatus.acknowledged,
+            acknowledgedBy: staffName,
+            acknowledgedAt: DateTime.now(),
+          )
+        else
+          c,
+    ];
+    state = next;
+    await _saveToPrefs(next);
+    if (updated != null && SupabaseService.isInitialized) {
+      await SupabaseService.upsertWaiterCall(updated);
+    }
+  }
+
+  Future<void> completeCall(String callId) async {
+    WaiterCall? updated;
+    final next = [
+      for (final c in state)
+        if (c.id == callId)
+          updated = c.copyWith(status: WaiterCallStatus.completed)
+        else
+          c,
+    ];
+    state = next.where((c) => c.status != WaiterCallStatus.completed).toList();
+    await _saveToPrefs(state);
+    if (updated != null && SupabaseService.isInitialized) {
+      await SupabaseService.upsertWaiterCall(updated);
+    }
+  }
+
+  Future<void> syncWithCloud() async {
+    final cloud = await SupabaseService.fetchWaiterCalls();
+    if (cloud != null) {
+      final active = cloud.where((c) => c.status != WaiterCallStatus.completed).toList();
+      final cutoff = DateTime.now().subtract(const Duration(seconds: 12));
+      final cloudIds = active.map((c) => c.id).toSet();
+      final recentLocal = state
+          .where((c) => !cloudIds.contains(c.id) && c.createdAt.isAfter(cutoff))
+          .toList();
+      final merged = [...recentLocal, ...active];
+      merged.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      state = merged;
+      await _saveToPrefs(merged);
+    }
+  }
+}
+
+final waiterCallsProvider =
+    NotifierProvider<WaiterCallsNotifier, List<WaiterCall>>(WaiterCallsNotifier.new);
+
+final pendingWaiterCallsProvider = Provider<List<WaiterCall>>((ref) {
+  return ref.watch(waiterCallsProvider).where((c) => c.isPending).toList();
+});
+
 // --- 9. SUPABASE CLOUD CONNECTION STATUS & GLOBAL SYNC ---
 class SupabaseConnectionNotifier extends Notifier<bool> {
   @override
@@ -2015,12 +2277,14 @@ Future<void> syncAllCloudData(WidgetRef ref) async {
   if (!SupabaseService.isInitialized) return;
   await Future.wait([
     ref.read(settingsProvider.notifier).syncWithCloud(),
+    ref.read(rolePermissionsProvider.notifier).syncWithCloud(),
     ref.read(menuProvider.notifier).syncWithCloud(),
     ref.read(menuCollectionsProvider.notifier).syncWithCloud(),
     ref.read(customersProvider.notifier).syncWithCloud(),
     ref.read(ledgerProvider.notifier).syncWithCloud(),
     ref.read(tablesProvider.notifier).syncWithCloud(),
     ref.read(kitchenTicketsProvider.notifier).syncWithCloud(),
+    ref.read(waiterCallsProvider.notifier).syncWithCloud(),
     ref.read(invoicesProvider.notifier).syncWithCloud(),
     ref.read(staffDirectoryProvider.notifier).syncWithCloud(),
     ref.read(attendanceProvider.notifier).syncWithCloud(),

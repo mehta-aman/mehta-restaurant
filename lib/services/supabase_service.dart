@@ -1576,6 +1576,12 @@ class SupabaseService {
             phone: row['phone']?.toString() ?? '',
             isActive: (row['is_active'] ?? true) as bool,
             joinedAt: row['joined_at'] != null ? DateTime.tryParse(row['joined_at'].toString()) : null,
+            hasTerminalAccess: (row['has_terminal_access'] ?? true) as bool,
+            designation: row['designation']?.toString() ?? '',
+            aadhaarNumber: row['aadhaar_number']?.toString() ?? '',
+            residentialAddress: row['residential_address']?.toString() ?? '',
+            emergencyContact: row['emergency_contact']?.toString() ?? '',
+            notes: row['notes']?.toString() ?? '',
           ),
         );
       }
@@ -1600,24 +1606,47 @@ class SupabaseService {
         'base_salary': staff.baseSalary,
         'overtime_hourly_rate': staff.overtimeHourlyRate,
         'joined_at': staff.joinedAt?.toIso8601String(),
+        'has_terminal_access': staff.hasTerminalAccess,
+        'designation': staff.designation,
+        'aadhaar_number': staff.aadhaarNumber,
+        'residential_address': staff.residentialAddress,
+        'emergency_contact': staff.emergencyContact,
+        'notes': staff.notes,
         'updated_at': DateTime.now().toIso8601String(),
       });
       return true;
     } catch (e) {
-      // Fallback if migration 013 columns are not yet applied on remote DB
+      // Fallback if migration 016 / 013 columns are not yet applied on remote DB
       try {
         await _client!.from('staff_profiles').upsert({
           'id': staff.id,
           'full_name': staff.name,
           'role': staff.role.name,
           'avatar_icon': staff.avatarIcon,
+          'phone': staff.phone,
           'is_active': staff.isActive,
+          'pay_type': staff.payType.name,
+          'base_salary': staff.baseSalary,
+          'overtime_hourly_rate': staff.overtimeHourlyRate,
+          'joined_at': staff.joinedAt?.toIso8601String(),
           'updated_at': DateTime.now().toIso8601String(),
         });
         return true;
-      } catch (inner) {
-        debugPrint('Error saving staff profile to Supabase: $inner');
-        return false;
+      } catch (_) {
+        try {
+          await _client!.from('staff_profiles').upsert({
+            'id': staff.id,
+            'full_name': staff.name,
+            'role': staff.role.name,
+            'avatar_icon': staff.avatarIcon,
+            'is_active': staff.isActive,
+            'updated_at': DateTime.now().toIso8601String(),
+          });
+          return true;
+        } catch (inner) {
+          debugPrint('Error saving staff profile to Supabase: $inner');
+          return false;
+        }
       }
     }
   }
@@ -1869,6 +1898,81 @@ class SupabaseService {
     } catch (e) {
       debugPrint('Error calling import_menu_items_batch RPC: $e');
       return {'success': false, 'message': e.toString()};
+    }
+  }
+
+  // --- 11. OWNER ROLE PERMISSIONS & WAITER CALL BELLS ---
+  static Future<RolePermissionsConfig?> fetchRolePermissions() async {
+    if (!isInitialized) return null;
+    try {
+      final row = await _client!
+          .from('restaurant_settings')
+          .select('role_permissions')
+          .order('updated_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+      final raw = row?['role_permissions'];
+      if (raw is Map && raw.isNotEmpty) {
+        return RolePermissionsConfig.fromJson(Map<String, dynamic>.from(raw));
+      }
+      return null;
+    } catch (e) {
+      debugPrint('Role permissions column unavailable or fetch failed: $e');
+      return null;
+    }
+  }
+
+  static Future<bool> saveRolePermissions(RolePermissionsConfig config) async {
+    if (!isInitialized) return false;
+    try {
+      final existing = await _client!
+          .from('restaurant_settings')
+          .select('id')
+          .order('updated_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+      final payload = {
+        'role_permissions': config.toJson(),
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      if (existing != null && existing['id'] != null) {
+        await _client!.from('restaurant_settings').update(payload).eq('id', existing['id']);
+      } else {
+        await _client!.from('restaurant_settings').insert(payload);
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Error saving role permissions to Supabase: $e');
+      return false;
+    }
+  }
+
+  static Future<List<WaiterCall>?> fetchWaiterCalls() async {
+    if (!isInitialized) return null;
+    try {
+      final data = await _client!
+          .from('waiter_calls')
+          .select()
+          .order('created_at', ascending: false)
+          .limit(40);
+      return [
+        for (final row in data)
+          WaiterCall.fromJson(Map<String, dynamic>.from(row as Map)),
+      ];
+    } catch (e) {
+      debugPrint('Waiter calls table unavailable or fetch failed: $e');
+      return null;
+    }
+  }
+
+  static Future<bool> upsertWaiterCall(WaiterCall call) async {
+    if (!isInitialized) return false;
+    try {
+      await _client!.from('waiter_calls').upsert(call.toJson());
+      return true;
+    } catch (e) {
+      debugPrint('Error saving waiter call to Supabase: $e');
+      return false;
     }
   }
 }

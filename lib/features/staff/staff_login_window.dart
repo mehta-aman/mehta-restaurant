@@ -118,14 +118,24 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
         for (final r in StaffRole.values) {
           if (r.name == staffRoleStr) resolvedRole = r;
         }
+        final resolvedId = res.staff!['staff_code']?.toString() ?? res.staff!['id']?.toString() ?? 's1';
+        final localProfile = staffList.where((s) => s.id == resolvedId).firstOrNull;
+        if (localProfile != null && !localProfile.hasTerminalAccess) {
+          _shake();
+          setState(() {
+            _enteredPin = '';
+            _errorMessage = 'Dashboard login is disabled for this payroll profile.';
+          });
+          return;
+        }
 
-        final staffMember = StaffMember(
-          id: res.staff!['staff_code']?.toString() ?? res.staff!['id']?.toString() ?? 's1',
+        final staffMember = (localProfile ?? StaffMember(
+          id: resolvedId,
           name: res.staff!['name']?.toString() ?? 'Staff Member',
           role: resolvedRole,
           pin: _enteredPin,
           avatarIcon: res.staff!['avatar_icon']?.toString() ?? '👤',
-        );
+        )).copyWith(pin: _enteredPin);
 
         _loginSuccessful(staffMember);
         return;
@@ -135,7 +145,9 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     // 2. Offline / Local Fallback Path
     setState(() => _isVerifying = false);
 
-    final matched = staffList.where((s) => s.pin == _enteredPin).firstOrNull;
+    final matched = staffList
+        .where((s) => s.isActive && s.hasTerminalAccess && s.pin.isNotEmpty && s.pin == _enteredPin)
+        .firstOrNull;
     if (matched != null) {
       _loginSuccessful(matched);
     } else {
@@ -738,16 +750,36 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
   }
 
   // ==========================================
-  // REDESIGNED BOTTOM DEFAULT PINS LEGEND
+  // REDESIGNED BOTTOM DEFAULT PINS LEGEND (Terminal Profiles Only)
   // ==========================================
   Widget _buildPinLegend(bool isDark) {
-    const pins = [
-      (role: 'Owner', pin: '1234', color: AppColors.maroon),
-      (role: 'Manager', pin: '9999', color: AppColors.bronzeGold),
-      (role: 'Cashier', pin: '2222', color: AppColors.income),
-      (role: 'Waiter', pin: '1001', color: AppColors.paymentCard),
-      (role: 'Kitchen', pin: '3333', color: AppColors.terracotta),
-    ];
+    final terminalProfiles = ref.watch(terminalStaffProvider).where((s) => s.pin.isNotEmpty).take(4).toList();
+    Color roleColor(StaffRole r) {
+      switch (r) {
+        case StaffRole.owner:
+          return AppColors.maroon;
+        case StaffRole.manager:
+          return AppColors.bronzeGold;
+        case StaffRole.cashier:
+          return AppColors.income;
+        case StaffRole.waiter:
+          return AppColors.paymentCard;
+        case StaffRole.kitchen:
+          return AppColors.terracotta;
+      }
+    }
+
+    final pins = terminalProfiles.isNotEmpty
+        ? [
+            for (final s in terminalProfiles)
+              (role: s.role == StaffRole.manager ? 'Father' : s.displayTitle, pin: s.pin, color: roleColor(s.role)),
+          ]
+        : const [
+            (role: 'Owner', pin: '1234', color: AppColors.maroon),
+            (role: 'Father', pin: '9999', color: AppColors.bronzeGold),
+            (role: 'Manager', pin: '2222', color: AppColors.income),
+            (role: 'Waiter', pin: '1001', color: AppColors.paymentCard),
+          ];
 
     return Container(
       constraints: const BoxConstraints(maxWidth: 780),

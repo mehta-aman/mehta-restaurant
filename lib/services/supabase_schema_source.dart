@@ -1,3 +1,47 @@
+const String kStaffRulesWaiterCallSql = r'''-- Migration 016: Staff KYC, Terminal Access, Role Rules & Guest Waiter Calls
+ALTER TABLE public.staff_profiles
+  ADD COLUMN IF NOT EXISTS has_terminal_access BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS designation TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS aadhaar_number TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS residential_address TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS emergency_contact TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
+
+UPDATE public.staff_profiles
+  SET has_terminal_access = false
+  WHERE id IN ('s5', 's6', 's7', 's8')
+     OR LOWER(COALESCE(full_name, '')) LIKE '%helper%';
+
+ALTER TABLE public.restaurant_settings
+  ADD COLUMN IF NOT EXISTS role_permissions JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE TABLE IF NOT EXISTS public.waiter_calls (
+  id TEXT PRIMARY KEY,
+  table_number TEXT NOT NULL,
+  table_name TEXT NOT NULL DEFAULT '',
+  section TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT 'Need Waiter',
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'acknowledged', 'completed')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  acknowledged_by TEXT,
+  acknowledged_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_waiter_calls_status_created
+  ON public.waiter_calls (status, created_at DESC);
+
+ALTER TABLE public.waiter_calls ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public Access Waiter Calls" ON public.waiter_calls;
+CREATE POLICY "Public Access Waiter Calls"
+  ON public.waiter_calls FOR ALL
+  USING (true)
+  WITH CHECK (true);
+
+NOTIFY pgrst, 'reload schema';
+''';
+
 const String kDynamicSettingsFixSql = r'''-- Migration 015: Dynamic settings columns & RLS
 CREATE TABLE IF NOT EXISTS public.restaurant_settings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

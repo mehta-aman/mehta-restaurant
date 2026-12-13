@@ -6,6 +6,7 @@ import 'package:mehta_restaurant/features/billing/billing_dialog.dart';
 import 'package:mehta_restaurant/features/menu/digital_menu_screen.dart';
 import 'package:mehta_restaurant/features/orders/order_screen.dart';
 import 'package:mehta_restaurant/features/settings/settings_screen.dart';
+import 'package:mehta_restaurant/main.dart';
 import 'package:mehta_restaurant/models/models.dart';
 import 'package:mehta_restaurant/providers/restaurant_provider.dart';
 
@@ -185,6 +186,63 @@ void main() {
 
     expect(find.text('Table T01'), findsOneWidget);
     expect(find.text('Call Waiter'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Owner dashboard rules control Waiter tabs and Guest Call Waiter rings dashboard', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    // Owner enables Bills tab for Waiter, keeps Settings disabled
+    await container.read(rolePermissionsProvider.notifier).toggleModule(
+          StaffRole.waiter,
+          DashboardModule.bills,
+          true,
+        );
+    container.read(staffSessionProvider.notifier).loginWithPin('1001'); // Waiter
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: MainNavigationShell()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Waiter should see Tables, Orders, Bills, Menu, and NOT Staff/Settings
+    expect(find.text('Tables'), findsWidgets);
+    expect(find.text('Bills'), findsWidgets);
+    expect(find.text('Settings'), findsNothing);
+    expect(find.text('Ask AI'), findsNothing);
+
+    // Guest calls waiter on Table T03
+    await container.read(waiterCallsProvider.notifier).ringWaiter(
+          tableNumber: 'T03',
+          tableName: 'Main Hall Centre',
+          section: 'Indoor AC',
+          reason: 'Ready to Order',
+        );
+    await tester.pumpAndSettle();
+
+    // Dashboard displays clear Table T03 alert & Send Waiter CTA
+    expect(find.text('TABLE T03 IS CALLING WAITER!'), findsOneWidget);
+    expect(find.text('Send Waiter'), findsOneWidget);
+
+    await tester.tap(find.text('Send Waiter'));
+    await tester.pumpAndSettle();
+
+    // Pending banner dismisses and call is marked acknowledged
+    expect(find.text('TABLE T03 IS CALLING WAITER!'), findsNothing);
+    final call = container.read(waiterCallsProvider).first;
+    expect(call.status, WaiterCallStatus.acknowledged);
+    expect(call.acknowledgedBy, contains('Ramesh'));
     expect(tester.takeException(), isNull);
   });
 }

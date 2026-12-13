@@ -33,11 +33,14 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
   }
 
   bool _requireMenuEditAccess(BuildContext context, StaffMember currentStaff, String actionLabel) {
-    if (currentStaff.canEditMenu) return true;
+    final canEdit = ref
+        .read(rolePermissionsProvider)
+        .isCapabilityAllowed(currentStaff.role, StaffCapability.editMenu);
+    if (canEdit) return true;
     showDialog(context: context, builder: (_) => const StaffSwitchDialog());
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('🔒 Manager PIN required to $actionLabel! Current: ${currentStaff.roleDisplayName}'),
+        content: Text('🔒 Manager PIN required to $actionLabel! Current: ${currentStaff.displayTitle}'),
         backgroundColor: Colors.orange.shade800,
       ),
     );
@@ -49,7 +52,10 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
     final catalog = ref.watch(catalogItemsProvider);
     final collections = ref.watch(menuCollectionsProvider);
     final currentStaff = ref.watch(currentStaffProvider);
-    final allMenu = currentStaff.canEditMenu ? catalog : catalog.where((i) => i.category.isNotEmpty).toList();
+    final canEditMenu = ref
+        .watch(rolePermissionsProvider)
+        .isCapabilityAllowed(currentStaff.role, StaffCapability.editMenu);
+    final allMenu = canEditMenu ? catalog : catalog.where((i) => i.category.isNotEmpty).toList();
     final settings = ref.watch(settingsProvider);
     final isStockTracking = settings.inventoryTrackingEnabled;
 
@@ -248,7 +254,7 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                                       }),
                                     ),
                                   ),
-                                if (selected != null && currentStaff.canEditMenu)
+                                if (selected != null && canEditMenu)
                                   ActionChip(
                                     avatar: const Icon(Icons.drive_file_move_outlined, size: 17),
                                     label: const Text('Move items here'),
@@ -280,7 +286,7 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                                         ?.id;
                                   }),
                                 ),
-                              if (selected != null && currentStaff.canEditMenu)
+                              if (selected != null && canEditMenu)
                                 ActionChip(
                                   avatar: const Icon(Icons.drive_file_move_outlined, size: 18),
                                   label: const Text('Move items here'),

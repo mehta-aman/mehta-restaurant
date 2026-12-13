@@ -19,17 +19,47 @@ void main() {
       expect(current.role, equals(StaffRole.owner));
       expect(current.name, equals('Aman Mehta'));
 
-      // Switch to Kitchen Chef (PIN: 3333)
-      final kitchenSuccess = container.read(staffSessionProvider.notifier).loginWithPin('3333');
-      expect(kitchenSuccess, isTrue);
+      // Switch to Father / Co-Owner (PIN: 9999)
+      final fatherSuccess = container.read(staffSessionProvider.notifier).loginWithPin('9999');
+      expect(fatherSuccess, isTrue);
+      expect(container.read(currentStaffProvider).role, equals(StaffRole.manager));
 
-      final kitchenStaff = container.read(currentStaffProvider);
-      expect(kitchenStaff.role, equals(StaffRole.kitchen));
-      expect(kitchenStaff.name, contains('Kitchen Chef'));
+      // Switch to Waiter (PIN: 1001)
+      final waiterSuccess = container.read(staffSessionProvider.notifier).loginWithPin('1001');
+      expect(waiterSuccess, isTrue);
+      expect(container.read(currentStaffProvider).role, equals(StaffRole.waiter));
+
+      // Non-dashboard helper (hasTerminalAccess = false) cannot log in to dashboard
+      final helperBlocked = container.read(staffSessionProvider.notifier).loginWithPin('3334');
+      expect(helperBlocked, isFalse);
 
       // Logout
       container.read(staffSessionProvider.notifier).logout();
       expect(container.read(staffSessionProvider), isNull);
+    });
+
+    test('Payroll-only helper added without PIN cannot log in & stores KYC details', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(staffDirectoryProvider.notifier).addStaff(
+            name: 'Mohan Lal',
+            role: StaffRole.kitchen,
+            phone: '9829098290',
+            designation: 'Tandoor Helper',
+            aadhaarNumber: '456789012345',
+            residentialAddress: '12 Shastri Nagar, Ajmer',
+            emergencyContact: 'Sita Devi 9829011122',
+            baseSalary: 12000,
+          );
+
+      final mohan = container.read(staffDirectoryProvider).firstWhere((s) => s.name == 'Mohan Lal');
+      expect(mohan.hasTerminalAccess, isFalse);
+      expect(mohan.pin, isEmpty);
+      expect(mohan.maskedAadhaar, equals('XXXX XXXX 2345'));
+      expect(mohan.formattedAadhaar, equals('4567 8901 2345'));
+      expect(mohan.residentialAddress, contains('Ajmer'));
+      expect(container.read(terminalStaffProvider).any((s) => s.id == mohan.id), isFalse);
     });
 
     test('Rejects invalid PIN without altering session', () {

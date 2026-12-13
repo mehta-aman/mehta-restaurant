@@ -620,7 +620,7 @@ class StaffMember {
   final String id;
   final String name;
   final StaffRole role;
-  final String pin; // 4 digits
+  final String pin; // 4 digits (optional/unused when hasTerminalAccess == false)
   final String avatarIcon;
   final StaffPayType payType;
   final double baseSalary;
@@ -628,12 +628,18 @@ class StaffMember {
   final String phone;
   final bool isActive;
   final DateTime? joinedAt;
+  final bool hasTerminalAccess;
+  final String designation;
+  final String aadhaarNumber;
+  final String residentialAddress;
+  final String emergencyContact;
+  final String notes;
 
   const StaffMember({
     required this.id,
     required this.name,
     required this.role,
-    required this.pin,
+    this.pin = '',
     this.avatarIcon = '👤',
     this.payType = StaffPayType.monthly,
     this.baseSalary = 0.0,
@@ -641,6 +647,12 @@ class StaffMember {
     this.phone = '',
     this.isActive = true,
     this.joinedAt,
+    this.hasTerminalAccess = true,
+    this.designation = '',
+    this.aadhaarNumber = '',
+    this.residentialAddress = '',
+    this.emergencyContact = '',
+    this.notes = '',
   });
 
   String get roleDisplayName {
@@ -650,12 +662,32 @@ class StaffMember {
       case StaffRole.manager:
         return 'Manager (Father)';
       case StaffRole.cashier:
-        return 'Cashier';
+        return 'Manager';
       case StaffRole.waiter:
         return 'Waiter';
       case StaffRole.kitchen:
-        return 'Kitchen Chef';
+        return 'Kitchen / Helper';
     }
+  }
+
+  String get displayTitle =>
+      designation.trim().isNotEmpty ? designation.trim() : roleDisplayName;
+
+  String get formattedAadhaar {
+    final digits = aadhaarNumber.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 12) return aadhaarNumber.trim();
+    return '${digits.substring(0, 4)} ${digits.substring(4, 8)} ${digits.substring(8, 12)}';
+  }
+
+  String get maskedAadhaar {
+    final digits = aadhaarNumber.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 12) {
+      return 'XXXX XXXX ${digits.substring(8, 12)}';
+    }
+    if (digits.length >= 4) {
+      return 'XXXX ${digits.substring(digits.length - 4)}';
+    }
+    return '';
   }
 
   String get payTypeLabel {
@@ -699,6 +731,12 @@ class StaffMember {
     String? phone,
     bool? isActive,
     DateTime? joinedAt,
+    bool? hasTerminalAccess,
+    String? designation,
+    String? aadhaarNumber,
+    String? residentialAddress,
+    String? emergencyContact,
+    String? notes,
   }) {
     return StaffMember(
       id: id ?? this.id,
@@ -712,6 +750,12 @@ class StaffMember {
       phone: phone ?? this.phone,
       isActive: isActive ?? this.isActive,
       joinedAt: joinedAt ?? this.joinedAt,
+      hasTerminalAccess: hasTerminalAccess ?? this.hasTerminalAccess,
+      designation: designation ?? this.designation,
+      aadhaarNumber: aadhaarNumber ?? this.aadhaarNumber,
+      residentialAddress: residentialAddress ?? this.residentialAddress,
+      emergencyContact: emergencyContact ?? this.emergencyContact,
+      notes: notes ?? this.notes,
     );
   }
 
@@ -728,12 +772,19 @@ class StaffMember {
       'phone': phone,
       'isActive': isActive,
       'joinedAt': joinedAt?.toIso8601String(),
+      'hasTerminalAccess': hasTerminalAccess,
+      'designation': designation,
+      'aadhaarNumber': aadhaarNumber,
+      'residentialAddress': residentialAddress,
+      'emergencyContact': emergencyContact,
+      'notes': notes,
     };
   }
 
   factory StaffMember.fromJson(Map<String, dynamic> json) {
     final roleStr = json['role']?.toString() ?? 'waiter';
     final payTypeStr = json['payType']?.toString() ?? json['pay_type']?.toString() ?? 'monthly';
+    final rawAccess = json['hasTerminalAccess'] ?? json['has_terminal_access'];
     return StaffMember(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? json['full_name']?.toString() ?? 'Staff Member',
@@ -748,6 +799,12 @@ class StaffMember {
       joinedAt: json['joinedAt'] != null
           ? DateTime.tryParse(json['joinedAt'].toString())
           : (json['joined_at'] != null ? DateTime.tryParse(json['joined_at'].toString()) : null),
+      hasTerminalAccess: rawAccess is bool ? rawAccess : true,
+      designation: json['designation']?.toString() ?? '',
+      aadhaarNumber: json['aadhaarNumber']?.toString() ?? json['aadhaar_number']?.toString() ?? '',
+      residentialAddress: json['residentialAddress']?.toString() ?? json['residential_address']?.toString() ?? '',
+      emergencyContact: json['emergencyContact']?.toString() ?? json['emergency_contact']?.toString() ?? '',
+      notes: json['notes']?.toString() ?? '',
     );
   }
 }
@@ -1097,6 +1154,303 @@ class StaffPayrollEntry {
       paidBy: json['paidBy']?.toString() ?? json['paid_by']?.toString(),
       transactionRef: json['transactionRef']?.toString() ?? json['transaction_ref']?.toString(),
       notes: json['notes']?.toString(),
+    );
+  }
+}
+
+// --- DASHBOARD RULES, ROLE PERMISSIONS & GUEST CALL WAITER ---
+
+enum DashboardModule {
+  dashboard(0, 'Dashboard', 'Home overview & today stats'),
+  tables(1, 'Tables', 'Floor layout, table status & quick order'),
+  orders(2, 'Orders / Kitchen', 'Live KOTs, kitchen queue & rush controls'),
+  bills(3, 'Bills & Invoices', 'Billing history, receipts & invoice void'),
+  customers(4, 'Customers & Khata', 'Credit ledger & customer settlement'),
+  menu(5, 'Menu & Guest QR', 'Items, collections & digital guest menu'),
+  reports(6, 'Sales Reports', 'GST, daily totals & CSV exports'),
+  staff(7, 'Staff & Payroll', 'KYC directory, attendance & salary payouts'),
+  settings(8, 'Settings', 'Store brand, billing tax & cloud setup');
+
+  final int tabIndex;
+  final String label;
+  final String description;
+  const DashboardModule(this.tabIndex, this.label, this.description);
+}
+
+enum StaffCapability {
+  editMenu('Edit Menu & Collections', 'Add, edit, or delete menu items & categories'),
+  manageBills('Bills, Discounts & Voids', 'Issue bills, apply discounts & void/delete invoices'),
+  settleKhata('Manage Customers & Khata', 'Add customers and settle pending credit'),
+  manageStaff('Manage Staff & Payroll', 'Edit staff KYC, attendance, advances & salaries'),
+  manageSettings('Modify Store Settings', 'Change brand details, GST, UPI & table layout'),
+  useAi('Use Ask AI Assistant', 'Open Ask AI assistant in the workspace');
+
+  final String label;
+  final String description;
+  const StaffCapability(this.label, this.description);
+}
+
+class RoleRuleSet {
+  final Set<DashboardModule> modules;
+  final Set<StaffCapability> capabilities;
+
+  const RoleRuleSet({
+    required this.modules,
+    required this.capabilities,
+  });
+
+  RoleRuleSet copyWith({
+    Set<DashboardModule>? modules,
+    Set<StaffCapability>? capabilities,
+  }) {
+    return RoleRuleSet(
+      modules: modules ?? Set<DashboardModule>.from(this.modules),
+      capabilities: capabilities ?? Set<StaffCapability>.from(this.capabilities),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'modules': modules.map((m) => m.name).toList(),
+        'capabilities': capabilities.map((c) => c.name).toList(),
+      };
+
+  factory RoleRuleSet.fromJson(Map<String, dynamic> json, RoleRuleSet fallback) {
+    final rawMods = json['modules'];
+    final rawCaps = json['capabilities'];
+    final Set<DashboardModule> mods = rawMods is List
+        ? rawMods
+            .map((e) => DashboardModule.values.where((m) => m.name == e.toString()).firstOrNull)
+            .whereType<DashboardModule>()
+            .toSet()
+        : Set<DashboardModule>.from(fallback.modules);
+    final Set<StaffCapability> caps = rawCaps is List
+        ? rawCaps
+            .map((e) => StaffCapability.values.where((c) => c.name == e.toString()).firstOrNull)
+            .whereType<StaffCapability>()
+            .toSet()
+        : Set<StaffCapability>.from(fallback.capabilities);
+    return RoleRuleSet(modules: mods, capabilities: caps);
+  }
+}
+
+class RolePermissionsConfig {
+  final Map<StaffRole, RoleRuleSet> rulesByRole;
+
+  const RolePermissionsConfig({required this.rulesByRole});
+
+  static RolePermissionsConfig defaults() {
+    final allModules = DashboardModule.values.toSet();
+    final allCapabilities = StaffCapability.values.toSet();
+
+    return RolePermissionsConfig(
+      rulesByRole: {
+        StaffRole.owner: RoleRuleSet(modules: allModules, capabilities: allCapabilities),
+        StaffRole.manager: RoleRuleSet(modules: allModules, capabilities: allCapabilities),
+        StaffRole.cashier: const RoleRuleSet(
+          modules: {
+            DashboardModule.dashboard,
+            DashboardModule.tables,
+            DashboardModule.orders,
+            DashboardModule.bills,
+            DashboardModule.customers,
+            DashboardModule.menu,
+            DashboardModule.reports,
+          },
+          capabilities: {
+            StaffCapability.manageBills,
+            StaffCapability.settleKhata,
+            StaffCapability.useAi,
+          },
+        ),
+        StaffRole.waiter: const RoleRuleSet(
+          modules: {
+            DashboardModule.tables,
+            DashboardModule.orders,
+            DashboardModule.menu,
+          },
+          capabilities: {},
+        ),
+        StaffRole.kitchen: const RoleRuleSet(
+          modules: {
+            DashboardModule.orders,
+          },
+          capabilities: {},
+        ),
+      },
+    );
+  }
+
+  RoleRuleSet rulesFor(StaffRole role) {
+    if (role == StaffRole.owner) {
+      return RoleRuleSet(
+        modules: DashboardModule.values.toSet(),
+        capabilities: StaffCapability.values.toSet(),
+      );
+    }
+    return rulesByRole[role] ?? RolePermissionsConfig.defaults().rulesByRole[role]!;
+  }
+
+  bool isModuleAllowed(StaffRole role, DashboardModule module) {
+    if (role == StaffRole.owner) return true;
+    return rulesFor(role).modules.contains(module);
+  }
+
+  bool isTabIndexAllowed(StaffRole role, int tabIndex) {
+    if (role == StaffRole.owner) return true;
+    return rulesFor(role).modules.any((m) => m.tabIndex == tabIndex);
+  }
+
+  int firstAllowedTabIndex(StaffRole role) {
+    if (role == StaffRole.owner) return 0;
+    final mods = rulesFor(role).modules.toList()..sort((a, b) => a.tabIndex.compareTo(b.tabIndex));
+    if (mods.isEmpty) return 1; // Tables fallback
+    if (role == StaffRole.waiter && mods.any((m) => m == DashboardModule.tables)) {
+      return DashboardModule.tables.tabIndex;
+    }
+    if (role == StaffRole.kitchen && mods.any((m) => m == DashboardModule.orders)) {
+      return DashboardModule.orders.tabIndex;
+    }
+    return mods.first.tabIndex;
+  }
+
+  bool isCapabilityAllowed(StaffRole role, StaffCapability capability) {
+    if (role == StaffRole.owner) return true;
+    return rulesFor(role).capabilities.contains(capability);
+  }
+
+  RolePermissionsConfig withModuleToggled(StaffRole role, DashboardModule module, bool enabled) {
+    if (role == StaffRole.owner) return this;
+    final current = rulesFor(role);
+    final nextMods = Set<DashboardModule>.from(current.modules);
+    if (enabled) {
+      nextMods.add(module);
+    } else {
+      nextMods.remove(module);
+    }
+    // Always guarantee at least 1 tab stays active so dashboard never goes blank
+    if (nextMods.isEmpty) nextMods.add(DashboardModule.tables);
+    final nextMap = Map<StaffRole, RoleRuleSet>.from(rulesByRole);
+    nextMap[role] = current.copyWith(modules: nextMods);
+    return RolePermissionsConfig(rulesByRole: nextMap);
+  }
+
+  RolePermissionsConfig withCapabilityToggled(StaffRole role, StaffCapability capability, bool enabled) {
+    if (role == StaffRole.owner) return this;
+    final current = rulesFor(role);
+    final nextCaps = Set<StaffCapability>.from(current.capabilities);
+    if (enabled) {
+      nextCaps.add(capability);
+    } else {
+      nextCaps.remove(capability);
+    }
+    final nextMap = Map<StaffRole, RoleRuleSet>.from(rulesByRole);
+    nextMap[role] = current.copyWith(capabilities: nextCaps);
+    return RolePermissionsConfig(rulesByRole: nextMap);
+  }
+
+  Map<String, dynamic> toJson() => {
+        for (final entry in rulesByRole.entries) entry.key.name: entry.value.toJson(),
+      };
+
+  factory RolePermissionsConfig.fromJson(Map<String, dynamic> json) {
+    final def = RolePermissionsConfig.defaults();
+    final map = <StaffRole, RoleRuleSet>{};
+    for (final role in StaffRole.values) {
+      if (role == StaffRole.owner) {
+        map[role] = def.rulesByRole[role]!;
+        continue;
+      }
+      final raw = json[role.name];
+      if (raw is Map<String, dynamic>) {
+        map[role] = RoleRuleSet.fromJson(raw, def.rulesByRole[role]!);
+      } else if (raw is Map) {
+        map[role] = RoleRuleSet.fromJson(Map<String, dynamic>.from(raw), def.rulesByRole[role]!);
+      } else {
+        map[role] = def.rulesByRole[role]!;
+      }
+    }
+    return RolePermissionsConfig(rulesByRole: map);
+  }
+}
+
+enum WaiterCallStatus { pending, acknowledged, completed }
+
+class WaiterCall {
+  final String id;
+  final String tableNumber;
+  final String tableName;
+  final String section;
+  final String reason;
+  final WaiterCallStatus status;
+  final DateTime createdAt;
+  final String? acknowledgedBy;
+  final DateTime? acknowledgedAt;
+
+  const WaiterCall({
+    required this.id,
+    required this.tableNumber,
+    this.tableName = '',
+    this.section = '',
+    this.reason = 'Need Waiter',
+    this.status = WaiterCallStatus.pending,
+    required this.createdAt,
+    this.acknowledgedBy,
+    this.acknowledgedAt,
+  });
+
+  bool get isPending => status == WaiterCallStatus.pending;
+  bool get isAcknowledged => status == WaiterCallStatus.acknowledged;
+
+  WaiterCall copyWith({
+    WaiterCallStatus? status,
+    String? acknowledgedBy,
+    DateTime? acknowledgedAt,
+  }) {
+    return WaiterCall(
+      id: id,
+      tableNumber: tableNumber,
+      tableName: tableName,
+      section: section,
+      reason: reason,
+      status: status ?? this.status,
+      createdAt: createdAt,
+      acknowledgedBy: acknowledgedBy ?? this.acknowledgedBy,
+      acknowledgedAt: acknowledgedAt ?? this.acknowledgedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'table_number': tableNumber,
+        'table_name': tableName,
+        'section': section,
+        'reason': reason,
+        'status': status.name,
+        'created_at': createdAt.toIso8601String(),
+        'acknowledged_by': acknowledgedBy,
+        'acknowledged_at': acknowledgedAt?.toIso8601String(),
+      };
+
+  factory WaiterCall.fromJson(Map<String, dynamic> json) {
+    final statusStr = json['status']?.toString() ?? 'pending';
+    return WaiterCall(
+      id: json['id']?.toString() ?? '',
+      tableNumber: json['table_number']?.toString() ?? json['tableNumber']?.toString() ?? '',
+      tableName: json['table_name']?.toString() ?? json['tableName']?.toString() ?? '',
+      section: json['section']?.toString() ?? '',
+      reason: json['reason']?.toString() ?? 'Need Waiter',
+      status: WaiterCallStatus.values.firstWhere(
+        (s) => s.name == statusStr,
+        orElse: () => WaiterCallStatus.pending,
+      ),
+      createdAt: DateTime.tryParse(
+            json['created_at']?.toString() ?? json['createdAt']?.toString() ?? '',
+          ) ??
+          DateTime.now(),
+      acknowledgedBy: json['acknowledged_by']?.toString() ?? json['acknowledgedBy']?.toString(),
+      acknowledgedAt: DateTime.tryParse(
+        json['acknowledged_at']?.toString() ?? json['acknowledgedAt']?.toString() ?? '',
+      ),
     );
   }
 }

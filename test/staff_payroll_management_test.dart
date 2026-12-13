@@ -354,5 +354,56 @@ void main() {
       final now = DateTime(2026, 12, 13);
       expect(PayrollCalculator.formatPeriodMonth(now), '2026-12');
     });
+
+    testWidgets('Owner adds helper with full KYC, no PIN, and opens KYC modal cleanly', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(staffDirectoryProvider.notifier).addStaff(
+            name: 'Gopal Helper',
+            role: StaffRole.kitchen,
+            phone: '9829077777',
+            designation: 'Cleaning Helper',
+            aadhaarNumber: '987654321098',
+            residentialAddress: '45 Bazaar Lane, Ajmer',
+            emergencyContact: 'Raju 9829000001',
+            baseSalary: 11000,
+          );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: StaffScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Staff & Wages'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'Gopal');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Gopal Helper'), findsOneWidget);
+      expect(find.text('Payroll Only'), findsOneWidget);
+      expect(find.textContaining('9829077777'), findsOneWidget);
+      expect(find.textContaining('XXXX XXXX 1098'), findsOneWidget);
+
+      await tester.tap(find.text('KYC Info'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('9876 5432 1098'), findsOneWidget);
+      expect(find.text('45 Bazaar Lane, Ajmer'), findsOneWidget);
+      expect(find.text('Raju 9829000001'), findsOneWidget);
+      expect(find.text('No Dashboard (Payroll & Attendance Only)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

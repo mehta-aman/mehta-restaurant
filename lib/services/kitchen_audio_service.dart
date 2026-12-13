@@ -33,6 +33,22 @@ class KitchenAudioService {
     }
   }
 
+  /// Plays a triple-chime table bell alert across dashboards when a guest requests a waiter
+  static Future<void> playWaiterCallChime() async {
+    if (isMuted) return;
+
+    try {
+      await SystemSound.play(SystemSoundType.alert);
+      await HapticFeedback.heavyImpact();
+      await Future.delayed(const Duration(milliseconds: 180));
+      await SystemSound.play(SystemSoundType.alert);
+      await Future.delayed(const Duration(milliseconds: 180));
+      await SystemSound.play(SystemSoundType.alert);
+    } catch (e) {
+      debugPrint('Waiter call chime error: $e');
+    }
+  }
+
   /// Synthesizes a pleasant bell chime PCM WAV in-memory bytes
   /// (44.1kHz, 16-bit mono sine wave with exponential decay)
   static Uint8List generateChimeWav({

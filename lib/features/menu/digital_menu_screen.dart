@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../../core/brand_logo.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
+import '../../services/supabase_service.dart';
 
 class DigitalMenuScreen extends ConsumerStatefulWidget {
   final String? tableNumber;
@@ -22,6 +25,7 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
   bool _vegOnly = false;
   late String? _activeTableNumber;
   final TextEditingController _searchController = TextEditingController();
+  Timer? _waiterPollTimer;
 
   @override
   void initState() {
@@ -33,11 +37,18 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
       ref.read(tablesProvider.notifier).syncWithCloud();
       ref.read(menuProvider.notifier).syncWithCloud();
       ref.read(menuCollectionsProvider.notifier).syncWithCloud();
+      ref.read(waiterCallsProvider.notifier).syncWithCloud();
+    });
+    _waiterPollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (mounted && SupabaseService.isInitialized) {
+        ref.read(waiterCallsProvider.notifier).syncWithCloud();
+      }
     });
   }
 
   @override
   void dispose() {
+    _waiterPollTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -126,7 +137,132 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
     );
   }
 
-  void _notifyWaiter(String tableLabel) {
+  Future<void> _notifyWaiter(String tableLabel, {RestaurantTable? table}) async {
+    String selectedReason = 'Need Waiter';
+    const reasons = [
+      'Need Waiter',
+      'Water & Cutlery',
+      'Ready to Order',
+      'Request Bill',
+    ];
+    final confirmed = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? AppColors.darkCard
+          : AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.maroon.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.notifications_active_rounded,
+                          color: isDark ? AppColors.gold : AppColors.maroon,
+                          size: 24,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Call Waiter to Table $tableLabel',
+                              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                            ),
+                            Text(
+                              table != null && table.name.isNotEmpty
+                                  ? '${table.name} • ${table.section}'
+                                  : 'Alerts all active restaurant dashboards immediately',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final r in reasons)
+                        ChoiceChip(
+                          label: Text(r),
+                          selected: selectedReason == r,
+                          selectedColor: (isDark ? AppColors.gold : AppColors.maroon).withValues(alpha: 0.16),
+                          labelStyle: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: selectedReason == r ? FontWeight.w700 : FontWeight.w500,
+                            color: selectedReason == r
+                                ? (isDark ? AppColors.gold : AppColors.maroon)
+                                : null,
+                          ),
+                          onSelected: (_) => setSheetState(() => selectedReason = r),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.maroon,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: const Icon(Icons.notifications_active_rounded, size: 19),
+                    label: Text(
+                      'Ring Waiter Bell for Table $tableLabel',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, selectedReason),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (confirmed == null || !mounted) return;
+    await ref.read(waiterCallsProvider.notifier).ringWaiter(
+          tableNumber: tableLabel,
+          tableName: table?.name ?? '',
+          section: table?.section ?? '',
+          reason: confirmed,
+        );
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
@@ -134,7 +270,7 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
             const Icon(Icons.notifications_active, color: Colors.white, size: 18),
             const SizedBox(width: 8),
             Expanded(
-              child: Text('Waiter notified for $tableLabel! Coming shortly.'),
+              child: Text('🔔 Ringing staff for Table $tableLabel ($confirmed)! Coming shortly.'),
             ),
           ],
         ),
@@ -149,12 +285,18 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
     final visibleMenuItems = ref.watch(salesMenuProvider);
     final settings = ref.watch(settingsProvider);
     final tables = ref.watch(tablesProvider);
+    final waiterCalls = ref.watch(waiterCallsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.gold : AppColors.maroon;
 
     final selectedTable = _activeTableNumber == null
         ? null
         : tables.where((t) => t.tableNumber == _activeTableNumber).firstOrNull;
+    final activeCallForTable = _activeTableNumber == null
+        ? null
+        : waiterCalls
+            .where((c) => c.tableNumber == _activeTableNumber && c.status != WaiterCallStatus.completed)
+            .firstOrNull;
     final restaurantTitle = settings.restaurantName.trim().isNotEmpty
         ? settings.restaurantName.trim()
         : AppConstants.appName;
@@ -245,18 +387,36 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (_activeTableNumber != null)
-                              FilledButton.tonalIcon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: AppColors.gold.withValues(alpha: 0.22),
-                                  foregroundColor: isDark ? AppColors.gold : AppColors.maroonDeep,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                icon: const Icon(Icons.notifications_active_outlined, size: 16),
-                                label: const Text('Call Waiter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                                onPressed: () => _notifyWaiter(_activeTableNumber!),
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: activeCallForTable != null
+                                    ? AppColors.maroon.withValues(alpha: 0.16)
+                                    : AppColors.gold.withValues(alpha: 0.22),
+                                foregroundColor: isDark ? AppColors.gold : AppColors.maroonDeep,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                visualDensity: VisualDensity.compact,
                               ),
+                              icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                              label: Text(
+                                activeCallForTable != null
+                                    ? (activeCallForTable.isPending ? 'Ringing Waiter...' : 'Waiter Coming')
+                                    : 'Call Waiter',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                              ),
+                              onPressed: () {
+                                if (_activeTableNumber != null) {
+                                  _notifyWaiter(_activeTableNumber!, table: selectedTable);
+                                } else {
+                                  _showTablePicker(tables);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Please select your Table number first, then tap Call Waiter.'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
                             const SizedBox(width: 4),
                             IconButton(
                               icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 20),
@@ -269,6 +429,71 @@ class _DigitalMenuScreenState extends ConsumerState<DigitalMenuScreen> {
                     ),
                   ),
                 ),
+
+                // 1B. Live Waiter Call Status Banner (when guest rings bell)
+                if (activeCallForTable != null)
+                  SliverToBoxAdapter(
+                    child: Container(
+                      margin: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: activeCallForTable.isAcknowledged
+                            ? AppColors.income.withValues(alpha: 0.14)
+                            : AppColors.gold.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: activeCallForTable.isAcknowledged
+                              ? AppColors.income.withValues(alpha: 0.45)
+                              : AppColors.bronzeGold,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            activeCallForTable.isAcknowledged
+                                ? Icons.check_circle_rounded
+                                : Icons.notifications_active_rounded,
+                            color: activeCallForTable.isAcknowledged
+                                ? AppColors.income
+                                : AppColors.maroon,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  activeCallForTable.isAcknowledged
+                                      ? 'Waiter is on the way to Table ${activeCallForTable.tableNumber}!'
+                                      : 'Bell ringing for Table ${activeCallForTable.tableNumber} (${activeCallForTable.reason})',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                                ),
+                                Text(
+                                  activeCallForTable.isAcknowledged
+                                      ? 'Accepted by ${activeCallForTable.acknowledgedBy ?? "Staff"}'
+                                      : 'All staff dashboards notified — waiting for response.',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => ref
+                                .read(waiterCallsProvider.notifier)
+                                .completeCall(activeCallForTable.id),
+                            child: Text(
+                              activeCallForTable.isAcknowledged ? 'Done' : 'Cancel',
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
 
                 // 2. Heritage Guest Menu Hero Card (Dynamic Store Info)
                 SliverToBoxAdapter(

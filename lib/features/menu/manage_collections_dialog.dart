@@ -197,8 +197,12 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
 
     final compact = MediaQuery.sizeOf(context).width < 600;
     final notifier = ref.read(menuCollectionsProvider.notifier);
-    if (!ref.watch(currentStaffProvider).canEditMenu) {
-      return const AlertDialog(content: Text('Manager access required.'));
+    final currentStaff = ref.watch(currentStaffProvider);
+    final canEdit = ref
+        .watch(rolePermissionsProvider)
+        .isCapabilityAllowed(currentStaff.role, StaffCapability.editMenu);
+    if (!canEdit) {
+      return const AlertDialog(content: Text('Manager/Owner menu permission required.'));
     }
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -440,7 +444,11 @@ class _MoveItemsDialogState extends ConsumerState<_MoveItemsDialog> {
   @override
   Widget build(BuildContext context) {
     final target = ref.watch(menuCollectionsProvider).where((c) => c.id == widget.id).firstOrNull;
-    if (target == null || !ref.watch(currentStaffProvider).canEditMenu) {
+    final currentStaff = ref.watch(currentStaffProvider);
+    final canEdit = ref
+        .watch(rolePermissionsProvider)
+        .isCapabilityAllowed(currentStaff.role, StaffCapability.editMenu);
+    if (target == null || !canEdit) {
       return AlertDialog(
         content: const Text('Collection unavailable.'),
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
