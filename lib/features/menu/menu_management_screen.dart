@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../core/workspace_header.dart';
 import '../../models/models.dart';
 import '../../providers/restaurant_provider.dart';
+import '../../services/supabase_service.dart';
 import '../staff/staff_switch_dialog.dart';
 import 'manage_collections_dialog.dart';
 
@@ -542,15 +543,25 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                                   key: ValueKey((category, existingCategories.contains(category))),
                                   isExpanded: true,
                                   initialValue: existingCategories.contains(category) ? category : null,
-                                  decoration: const InputDecoration(
+                                  hint: const Text('Select a collection'),
+                                  decoration: InputDecoration(
                                     labelText: 'Collection / Category',
-                                    border: OutlineInputBorder(),
+                                    helperText: isEditing && !existingCategories.contains(category)
+                                        ? 'Unassigned — choose or create a collection to restore this item to POS.'
+                                        : null,
+                                    helperMaxLines: 2,
+                                    border: const OutlineInputBorder(),
                                   ),
                                   items: existingCategories
                                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                                       .toList(),
                                   onChanged: (val) {
-                                    if (val != null) setDialogState(() => category = val);
+                                    if (val != null) {
+                                      setDialogState(() {
+                                        category = val;
+                                        saveError = null;
+                                      });
+                                    }
                                   },
                                 ),
                               ),
@@ -573,21 +584,22 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                                         .read(menuCollectionsProvider.notifier)
                                         .addCollection(createdName);
                                     if (!context.mounted) return;
-                                    if (!res.success &&
-                                        !existingCategories.any(
-                                          (c) => c.toLowerCase() == createdName.toLowerCase(),
-                                        )) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text(res.message ?? 'Could not add collection')),
-                                      );
+                                    final latestNames = dialogRef
+                                        .read(menuCollectionsProvider)
+                                        .map((c) => c.name)
+                                        .toList();
+                                    final existingMatch = latestNames
+                                        .where((c) => c.toLowerCase() == createdName.trim().toLowerCase())
+                                        .firstOrNull;
+                                    if (!res.success && existingMatch == null) {
+                                      setDialogState(() {
+                                        saveError = res.message ?? 'Could not add collection';
+                                      });
                                       return;
                                     }
-                                    final match = existingCategories.firstWhere(
-                                      (c) => c.toLowerCase() == createdName.toLowerCase(),
-                                      orElse: () => createdName,
-                                    );
                                     setDialogState(() {
-                                      category = match;
+                                      saveError = null;
+                                      category = existingMatch ?? createdName.trim();
                                     });
                                   },
                                 ),
@@ -659,13 +671,25 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                             contentPadding: EdgeInsets.zero,
                             onChanged: (val) => setDialogState(() => isVeg = val),
                           ),
+                          if (saveError != null) ...[
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: Text(
+                                saveError!,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Theme.of(context).colorScheme.error,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                   actions: [
-                    if (saveError != null)
-                      Text(saveError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                     TextButton(
                       onPressed: saving ? null : () => Navigator.of(context).pop(),
                       child: const Text('Cancel'),
@@ -724,7 +748,8 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                                   saving = false;
                                   saveError = weighted || existingItem?.soldByWeight == true
                                       ? 'Could not save pricing. Check the connection and Supabase migration 012.'
-                                      : 'Could not save. Check your connection and collection, then retry.';
+                                      : (SupabaseService.lastMenuError ??
+                                            'Could not save. Check your connection and collection, then retry.');
                                 });
                                 return;
                               }

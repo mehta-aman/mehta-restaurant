@@ -241,5 +241,99 @@ void main() {
       expect(find.widgetWithText(ChoiceChip, 'Desserts'), findsNothing);
       expect(find.text('Gulab Jamun (2 pcs)'), findsNothing);
     });
+
+    testWidgets('Owner can rescue an unassigned item by selecting a collection in Edit Item dialog', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final cloudContainer = ProviderContainer(
+        overrides: [
+          menuCollectionsLoaderProvider.overrideWithValue(
+            () async => [const MenuCollection(id: 'c_desserts', name: 'Desserts', displayOrder: 0)],
+          ),
+          menuItemsLoaderProvider.overrideWithValue(
+            () async => [
+              MenuItem(
+                id: 'orphan_1',
+                name: 'Kesar Jalebi',
+                sku: 'ORPH-01',
+                price: 120,
+                category: 'Sweets',
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(cloudContainer.dispose);
+      await cloudContainer.read(menuCollectionsProvider.notifier).syncWithCloud();
+      await cloudContainer.read(menuProvider.notifier).syncWithCloud();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: cloudContainer,
+          child: const MaterialApp(
+            home: MenuManagementScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unassigned (1)'), findsOneWidget);
+      await tester.tap(find.byTooltip('Edit Item'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Unassigned — choose or create a collection to restore this item to POS.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Desserts').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Save Changes'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unassigned (1)'), findsNothing);
+      expect(cloudContainer.read(menuProvider).single.category, equals('Desserts'));
+    });
+
+    testWidgets('Inline collection creation displays validation error inside Add Menu Item dialog', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: MenuManagementScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Add Menu Item'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'New'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Collection Name'),
+        'All',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('This name is reserved for a menu filter.'),
+        ),
+        findsOneWidget,
+      );
+    });
   });
 }

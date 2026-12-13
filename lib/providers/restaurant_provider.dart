@@ -676,8 +676,12 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
   int _revision = 0;
 
   Future<({bool success, String? message})> _failedWrite() async {
-    await Future.wait([syncWithCloud(),ref.read(menuProvider.notifier).syncWithCloud()]);
-    return (success:false, message:'Could not save the collection. Check the connection and try again.');
+    final reason = SupabaseService.lastCategoryError;
+    await Future.wait([syncWithCloud(), ref.read(menuProvider.notifier).syncWithCloud()]);
+    return (
+      success: false,
+      message: reason ?? 'Could not save the collection. Check the connection and try again.',
+    );
   }
 
   Future<({bool success, String? message})> addCollection(
@@ -761,11 +765,15 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     return (success: true, message: null);
   }
 
-  Future<void> reorderCollections(int oldIndex, int newIndex, {bool adjustForRemoval = false}) async {
-    if (oldIndex < 0 || oldIndex >= state.length) return;
+  Future<({bool success, String? message})> reorderCollections(
+    int oldIndex,
+    int newIndex, {
+    bool adjustForRemoval = false,
+  }) async {
+    if (oldIndex < 0 || oldIndex >= state.length) return (success: true, message: null);
     final list = [...state];
     if (adjustForRemoval && newIndex > oldIndex) newIndex -= 1;
-    if (newIndex < 0 || newIndex >= list.length) return;
+    if (newIndex < 0 || newIndex >= list.length) return (success: true, message: null);
 
     final moved = list.removeAt(oldIndex);
     list.insert(newIndex, moved);
@@ -776,18 +784,19 @@ class MenuCollectionsNotifier extends Notifier<List<MenuCollection>> {
     _revision++;
     state = reindexed;
 
-    if (SupabaseService.isInitialized) {
-      if (!await SupabaseService.updateMenuCategoriesOrder(reindexed)) await syncWithCloud();
+    if (SupabaseService.isInitialized && !await SupabaseService.updateMenuCategoriesOrder(reindexed)) {
+      return _failedWrite();
     }
+    return (success: true, message: null);
   }
 
-  Future<void> moveCollection(String id, int delta) async {
+  Future<({bool success, String? message})> moveCollection(String id, int delta) async {
     final idx = state.indexWhere((c) => c.id == id);
-    if (idx == -1) return;
+    if (idx == -1) return (success: false, message: 'Collection not found.');
     final targetIdx = idx + delta;
-    if (targetIdx < 0 || targetIdx >= state.length) return;
+    if (targetIdx < 0 || targetIdx >= state.length) return (success: true, message: null);
 
-    await reorderCollections(idx, targetIdx);
+    return reorderCollections(idx, targetIdx);
   }
 
   Future<({bool success, String? message})> deleteCollection(

@@ -1301,20 +1301,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             children: [
               const Text(
                 '1. Open your Supabase Dashboard -> SQL Editor.\n'
-                '2. Copy and run the schema script below (and run migration 013 for cloud payroll tables).\n'
-                '3. Paste your Project URL and Anon Public Key in Cloud Database settings.',
+                '2. To fix Menu Collections & category edits online right away, copy & run the Collection Fix SQL (014).\n'
+                '3. For a brand-new database, run the Full Schema Script (and migration 013 for cloud payroll tables).',
                 style: TextStyle(fontSize: 13, height: 1.5),
               ),
               const SizedBox(height: 14),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.copy, size: 17),
-                label: const Text('Copy SQL Schema to Clipboard'),
-                onPressed: () {
-                  Clipboard.setData(const ClipboardData(text: kSupabaseSchemaSql));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('SQL Schema copied to clipboard.')),
-                  );
-                },
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    icon: const Icon(Icons.playlist_add_check_rounded, size: 17),
+                    label: const Text('Copy Collection Fix SQL (014)'),
+                    onPressed: () {
+                      Clipboard.setData(const ClipboardData(text: kMenuCollectionsFixSql));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Collection Fix SQL (014) copied to clipboard.')),
+                      );
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.copy, size: 17),
+                    label: const Text('Copy Full SQL Schema'),
+                    onPressed: () {
+                      Clipboard.setData(const ClipboardData(text: kSupabaseSchemaSql));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Full SQL Schema copied to clipboard.')),
+                      );
+                    },
+                  ),
+                ],
               ),
             ],
           ),

@@ -23,8 +23,32 @@ class SettlementReceipt {
 class SupabaseService {
   static SupabaseClient? _client;
   static bool _configurationError = false;
+  static String? lastCategoryError;
+  static String? lastMenuError;
   static bool get requiresCloud => isInitialized || _configurationError;
   static bool get isInitialized => _client != null;
+
+  static bool _isMissingRpc(PostgrestException e) => e.code == 'PGRST202' || e.code == '42883';
+
+  static String _formatCategoryError(Object e, String action) {
+    if (e is PostgrestException) {
+      final msg = e.message;
+      final lower = msg.toLowerCase();
+      if (e.code == '42501' || lower.contains('row-level security') || lower.contains('permission denied')) {
+        return 'Database blocked "$action" (missing SQL migration 014 / 009). '
+            'Open Settings → Cloud Database → SQL Schema & Setup Guide and run the Collection Fix SQL in Supabase.';
+      }
+      if (_isMissingRpc(e)) {
+        return 'Database collection RPC missing (migration 014 / 009). '
+            'Run the Collection Fix SQL from Settings → Cloud Database in Supabase.';
+      }
+      if (e.code == '23505' || lower.contains('duplicate key')) {
+        return 'A collection with that name already exists.';
+      }
+      return 'Could not $action: $msg';
+    }
+    return 'Could not $action. Check your connection and try again.';
+  }
 
   // Compile-time environment configuration (--dart-define or --dart-define-from-file)
   static const String _envUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: '');
@@ -312,6 +336,7 @@ class SupabaseService {
 
   static Future<bool> saveMenuItem(MenuItem item, {required bool create, required String collectionId, bool includePricingMode = false}) async {
     if (!isInitialized) return false;
+    lastMenuError = null;
     try {
       final values = <String,dynamic>{
         if (create) 'id': item.id,
@@ -334,8 +359,13 @@ class SupabaseService {
       final rows = create
           ? await table.insert(values).select('id')
           : await table.update(values).eq('id',item.id).select('id');
-      return rows.length == 1;
+      if (rows.length != 1) {
+        lastMenuError = 'Menu item could not be updated in the database.';
+        return false;
+      }
+      return true;
     } catch (e) {
+      lastMenuError = e is PostgrestException ? e.message : e.toString();
       debugPrint('Error saving menu item: $e');
       return false;
     }
@@ -412,6 +442,7 @@ class SupabaseService {
 
   static Future<bool> saveMenuCategory(MenuCollection collection, {required bool create}) async {
     if (!isInitialized) return false;
+    lastCategoryError = null;
     try {
       final table = _client!.from('menu_categories');
       final rows = create
@@ -420,8 +451,15 @@ class SupabaseService {
               'display_order': collection.displayOrder, 'is_active': collection.isActive,
             }).select('id')
           : await table.update({'is_active': collection.isActive}).eq('id', collection.id).select('id');
-      return rows.length == 1;
+      if (rows.length != 1) {
+        lastCategoryError = create
+            ? 'Collection could not be created in the database.'
+            : 'Collection was not found or permission was denied.';
+        return false;
+      }
+      return true;
     } catch (e) {
+      lastCategoryError = _formatCategoryError(e, create ? 'create collection' : 'update collection');
       debugPrint('Could not save collection: $e');
       return false;
     }
@@ -429,22 +467,125 @@ class SupabaseService {
 
   static Future<bool> updateMenuCategoriesOrder(List<MenuCollection> collections) async {
     if (!isInitialized) return false;
+    lastCategoryError = null;
     try {
       final results = await Future.wait([
         for (final col in collections)
           _client!.from('menu_categories').update({'display_order':col.displayOrder})
             .eq('id', col.id).select('id'),
       ]);
-      return results.every((rows) => rows.length == 1);
+      if (!results.every((rows) => rows.length == 1)) {
+        lastCategoryError = 'Could not save the new collection order.';
+        return false;
+      }
+      return true;
     } catch (e) {
+      lastCategoryError = _formatCategoryError(e, 'reorder collections');
       debugPrint('Could not reorder collections: $e');
       return false;
     }
   }
 
-  // Only the transactional RPCs may change a collection and its items together.
+  static Future<List<String>> _findMatchingMenuItemIds(MenuCollection collection) async {
+    final oldKey = collection.name.trim().toLowerCase();
+    final rows = await _client!.from('menu_items').select('id, category, category_id');
+    return [
+      for (final row in rows)
+        if (row['category_id']?.toString() == collection.id ||
+            (row['category']?.toString().trim().toLowerCase() ?? '') == oldKey)
+          if (row['id']?.toString() case final id? when id.isNotEmpty) id,
+    ];
+  }
+
+  static Future<bool> _changeMenuCategoryFallback(
+    MenuCollection collection, {
+    String? renameTo,
+    String? moveTo,
+  }) async {
+    final action = renameTo != null ? 'rename collection' : 'delete collection';
+    try {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      final itemIds = await _findMatchingMenuItemIds(collection);
+
+      if (renameTo != null) {
+        final newName = renameTo.trim();
+        final updated = await _client!
+            .from('menu_categories')
+            .update({'name': newName})
+            .eq('id', collection.id)
+            .select('id');
+        if (updated.length != 1) {
+          lastCategoryError = 'Collection "${collection.name}" was not found in the database.';
+          return false;
+        }
+        if (itemIds.isNotEmpty) {
+          try {
+            await _client!.from('menu_items').update({
+              'category': newName,
+              'category_id': collection.id,
+              'updated_at': nowIso,
+            }).inFilter('id', itemIds);
+          } catch (e) {
+            try {
+              await _client!.from('menu_categories').update({'name': collection.name}).eq('id', collection.id);
+            } catch (_) {}
+            rethrow;
+          }
+        }
+        return true;
+      }
+
+      if (moveTo != null && moveTo.trim().isNotEmpty) {
+        final targetName = moveTo.trim();
+        final allCats = await _client!.from('menu_categories').select('id, name');
+        final targetRow = allCats
+            .where((r) => (r['name']?.toString().trim().toLowerCase() ?? '') == targetName.toLowerCase())
+            .firstOrNull;
+        final resolvedName = targetRow?['name']?.toString() ?? targetName;
+        final resolvedId = targetRow?['id']?.toString();
+        if (itemIds.isNotEmpty) {
+          await _client!.from('menu_items').update({
+            'category': resolvedName,
+            'category_id': ?resolvedId,
+            'updated_at': nowIso,
+          }).inFilter('id', itemIds);
+        }
+      } else if (itemIds.isNotEmpty) {
+        await _client!.from('menu_items').update({
+          'category_id': null,
+          'updated_at': nowIso,
+        }).inFilter('id', itemIds);
+      }
+
+      final deleted = await _client!
+          .from('menu_categories')
+          .delete()
+          .eq('id', collection.id)
+          .select('id');
+      if (deleted.isEmpty) {
+        final remaining = await _client!
+            .from('menu_categories')
+            .select('id')
+            .eq('id', collection.id)
+            .maybeSingle();
+        if (remaining != null) {
+          lastCategoryError =
+              'Database blocked "$action" (missing SQL migration 014 / 009). '
+              'Open Settings → Cloud Database → SQL Schema & Setup Guide and run the Collection Fix SQL in Supabase.';
+          return false;
+        }
+      }
+      return true;
+    } catch (e) {
+      lastCategoryError = _formatCategoryError(e, action);
+      debugPrint('Could not change menu collection via fallback: $e');
+      return false;
+    }
+  }
+
   static Future<bool> changeMenuCategory(MenuCollection collection, {String? renameTo, String? moveTo}) async {
     if (!isInitialized) return false;
+    lastCategoryError = null;
     try {
       final result = await _client!.rpc(
         renameTo != null ? 'rename_menu_category' : 'delete_menu_category_and_reassign',
@@ -454,8 +595,27 @@ class SupabaseService {
           if (renameTo != null) 'p_new_name': renameTo else 'p_target_category': moveTo,
         },
       );
-      return result is Map && result['success'] == true;
+      if (result is Map && result['success'] == true) {
+        return true;
+      }
+      lastCategoryError = (result is Map ? result['message']?.toString() : null) ??
+          'Could not update the collection.';
+      return false;
+    } on PostgrestException catch (e) {
+      if (_isMissingRpc(e)) {
+        return _changeMenuCategoryFallback(collection, renameTo: renameTo, moveTo: moveTo);
+      }
+      lastCategoryError = _formatCategoryError(
+        e,
+        renameTo != null ? 'rename collection' : 'delete collection',
+      );
+      debugPrint('Could not change menu collection: $e');
+      return false;
     } catch (e) {
+      lastCategoryError = _formatCategoryError(
+        e,
+        renameTo != null ? 'rename collection' : 'delete collection',
+      );
       debugPrint('Could not change menu collection: $e');
       return false;
     }

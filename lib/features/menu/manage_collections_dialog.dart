@@ -256,7 +256,7 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     _inlineError ?? _notice!,
-                    maxLines: 2,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
@@ -269,7 +269,12 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
                 child: ReorderableListView.builder(
                   buildDefaultDragHandles: false,
                   itemCount: collections.length,
-                  onReorderItem: (from, to) => notifier.reorderCollections(from, to),
+                  onReorderItem: (from, to) async {
+                    final res = await notifier.reorderCollections(from, to);
+                    if (mounted && !res.success && res.message != null) {
+                      _showStatusSnack(res.message!, isError: true);
+                    }
+                  },
                   itemBuilder: (context, index) {
                     final col = collections[index];
                     final count = countsByCollection[col.name.trim().toLowerCase()] ?? 0;
@@ -333,6 +338,7 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
                                   _showStatusSnack(
                                     res.message ??
                                         '${col.name} is now ${col.isActive ? "hidden" : "visible"}.',
+                                    isError: !res.success,
                                   );
                                 }
                               },
@@ -345,14 +351,20 @@ class _ManageCollectionsDialogState extends ConsumerState<ManageCollectionsDialo
                           ),
                           PopupMenuButton<String>(
                             tooltip: 'Manage ${col.name}',
-                            onSelected: (action) {
+                            onSelected: (action) async {
                               switch (action) {
                                 case 'move':
-                                  showCollectionItems(context, col);
+                                  await showCollectionItems(context, col);
                                 case 'up':
-                                  notifier.moveCollection(col.id, -1);
+                                  final res = await notifier.moveCollection(col.id, -1);
+                                  if (mounted && !res.success && res.message != null) {
+                                    _showStatusSnack(res.message!, isError: true);
+                                  }
                                 case 'down':
-                                  notifier.moveCollection(col.id, 1);
+                                  final res = await notifier.moveCollection(col.id, 1);
+                                  if (mounted && !res.success && res.message != null) {
+                                    _showStatusSnack(res.message!, isError: true);
+                                  }
                                 case 'delete':
                                   _showDeleteDialog(
                                     col,
