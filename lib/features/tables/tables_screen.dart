@@ -159,7 +159,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
                             width < 450 ? 10 : 20,
                             4,
                             width < 450 ? 10 : 20,
-                            16,
+                            width < 700 ? 96 : 24,
                           ),
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: crossAxisCount,

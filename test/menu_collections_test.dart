@@ -335,5 +335,33 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('Owner can quickly rename a menu item from mobile card', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(home: MenuManagementScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Rename Item Name').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rename Menu Item'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Item / Dish Name'),
+        'Special Paneer Tikka',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save Name'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Special Paneer Tikka'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

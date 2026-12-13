@@ -220,85 +220,150 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final cat in categories)
-                              ChoiceChip(
-                                label: Text(hiddenLower.contains(cat.toLowerCase()) ? '$cat (Hidden)' : cat),
-                                selected: cat == activeSelectedCategory,
-                                showCheckmark: false,
-                                selectedColor: AppColors.navActiveBg,
-                                labelStyle: TextStyle(
-                                  fontSize: 13,
-                                  color: cat == activeSelectedCategory ? Colors.white : null,
+                        const SizedBox(height: 10),
+                        if (compact)
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final cat in categories)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: ChoiceChip(
+                                      label: Text(hiddenLower.contains(cat.toLowerCase()) ? '$cat (Hidden)' : cat),
+                                      selected: cat == activeSelectedCategory,
+                                      showCheckmark: false,
+                                      selectedColor: AppColors.navActiveBg,
+                                      labelStyle: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: cat == activeSelectedCategory ? FontWeight.w700 : FontWeight.w500,
+                                        color: cat == activeSelectedCategory ? Colors.white : null,
+                                      ),
+                                      onSelected: (_) => setState(() {
+                                        _selectedCategory = cat;
+                                        _selectedCollectionId = collections
+                                            .where((c) => c.name == cat)
+                                            .firstOrNull
+                                            ?.id;
+                                      }),
+                                    ),
+                                  ),
+                                if (selected != null && currentStaff.canEditMenu)
+                                  ActionChip(
+                                    avatar: const Icon(Icons.drive_file_move_outlined, size: 17),
+                                    label: const Text('Move items here'),
+                                    onPressed: () => showCollectionItems(context, selected),
+                                  ),
+                              ],
+                            ),
+                          )
+                        else
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final cat in categories)
+                                ChoiceChip(
+                                  label: Text(hiddenLower.contains(cat.toLowerCase()) ? '$cat (Hidden)' : cat),
+                                  selected: cat == activeSelectedCategory,
+                                  showCheckmark: false,
+                                  selectedColor: AppColors.navActiveBg,
+                                  labelStyle: TextStyle(
+                                    fontSize: 13,
+                                    color: cat == activeSelectedCategory ? Colors.white : null,
+                                  ),
+                                  onSelected: (_) => setState(() {
+                                    _selectedCategory = cat;
+                                    _selectedCollectionId = collections
+                                        .where((c) => c.name == cat)
+                                        .firstOrNull
+                                        ?.id;
+                                  }),
                                 ),
-                                onSelected: (_) => setState(() {
-                                  _selectedCategory = cat;
-                                  _selectedCollectionId = collections
-                                      .where((c) => c.name == cat)
-                                      .firstOrNull
-                                      ?.id;
-                                }),
-                              ),
-                            if (selected != null && currentStaff.canEditMenu)
-                              ActionChip(
-                                avatar: const Icon(Icons.drive_file_move_outlined, size: 18),
-                                label: const Text('Move items here'),
-                                onPressed: () => showCollectionItems(context, selected),
-                              ),
-                          ],
-                        ),
+                              if (selected != null && currentStaff.canEditMenu)
+                                ActionChip(
+                                  avatar: const Icon(Icons.drive_file_move_outlined, size: 18),
+                                  label: const Text('Move items here'),
+                                  onPressed: () => showCollectionItems(context, selected),
+                                ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
                 ),
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(inset, 4, inset, 100),
-                  sliver: DecoratedSliver(
-                    decoration: BoxDecoration(
-                      color: surface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: border),
-                    ),
-                    sliver: SliverList.separated(
-                      itemCount: filteredMenu.isEmpty ? 1 : filteredMenu.length + (table ? 1 : 0),
-                      separatorBuilder: (_, _) => Divider(height: 1, color: border),
-                      itemBuilder: (context, index) {
-                        if (filteredMenu.isEmpty) {
-                          return const Padding(
-                            padding: EdgeInsets.all(28),
-                            child: Text('No menu items match your search.'),
-                          );
-                        }
-                        if (table && index == 0) {
-                          return Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: DefaultTextStyle.merge(
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                              child: Row(
-                                children: [
-                                  Expanded(flex: 3, child: Text('Item')),
-                                  Expanded(flex: 2, child: Text('Category')),
-                                  SizedBox(width: 100, child: Text('Price', textAlign: TextAlign.end)),
-                                  SizedBox(width: 184, child: Center(child: Text('Availability'))),
-                                  SizedBox(width: 96, child: Center(child: Text('Actions'))),
-                                ],
-                              ),
-                            ),
-                          );
-                        }
-                        return _item(
-                          context,
-                          filteredMenu[index - (table ? 1 : 0)],
-                          table,
-                          isStockTracking,
-                          currentStaff,
-                        );
-                      },
-                    ),
-                  ),
+                  sliver: !table
+                      ? SliverList.separated(
+                          itemCount: filteredMenu.isEmpty ? 1 : filteredMenu.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            if (filteredMenu.isEmpty) {
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: surface,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: border),
+                                ),
+                                padding: const EdgeInsets.all(28),
+                                child: const Text('No menu items match your search.'),
+                              );
+                            }
+                            return _buildMobileMenuCard(
+                              context,
+                              filteredMenu[index],
+                              isStockTracking,
+                              currentStaff,
+                              surface: surface,
+                              border: border,
+                              isDark: dark,
+                            );
+                          },
+                        )
+                      : DecoratedSliver(
+                          decoration: BoxDecoration(
+                            color: surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: border),
+                          ),
+                          sliver: SliverList.separated(
+                            itemCount: filteredMenu.isEmpty ? 1 : filteredMenu.length + 1,
+                            separatorBuilder: (_, _) => Divider(height: 1, color: border),
+                            itemBuilder: (context, index) {
+                              if (filteredMenu.isEmpty) {
+                                return const Padding(
+                                  padding: EdgeInsets.all(28),
+                                  child: Text('No menu items match your search.'),
+                                );
+                              }
+                              if (index == 0) {
+                                return Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: DefaultTextStyle.merge(
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                    child: const Row(
+                                      children: [
+                                        Expanded(flex: 3, child: Text('Item')),
+                                        Expanded(flex: 2, child: Text('Category')),
+                                        SizedBox(width: 100, child: Text('Price', textAlign: TextAlign.end)),
+                                        SizedBox(width: 184, child: Center(child: Text('Availability'))),
+                                        SizedBox(width: 112, child: Center(child: Text('Actions'))),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }
+                              return _item(
+                                context,
+                                filteredMenu[index - 1],
+                                true,
+                                isStockTracking,
+                                currentStaff,
+                              );
+                            },
+                          ),
+                        ),
                 ),
               ],
             );
@@ -385,10 +450,19 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
       IconButton(tooltip: 'Edit Item', icon: const Icon(Icons.edit_outlined, size: 19), onPressed: edit),
       PopupMenuButton<String>(
         tooltip: 'Item actions',
-        onSelected: (_) {
-          if (_requireMenuEditAccess(context, staff, 'delete items')) _confirmDeleteItem(context, item);
+        onSelected: (action) {
+          if (action == 'rename') {
+            if (_requireMenuEditAccess(context, staff, 'rename dishes')) {
+              _showQuickRenameDialog(context, item);
+            }
+          } else if (action == 'delete') {
+            if (_requireMenuEditAccess(context, staff, 'delete items')) _confirmDeleteItem(context, item);
+          }
         },
-        itemBuilder: (_) => [const PopupMenuItem(value: 'delete', child: Text('Delete Item'))],
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'rename', child: Text('Rename Item Name')),
+          PopupMenuItem(value: 'delete', child: Text('Delete Item', style: TextStyle(color: AppColors.expense))),
+        ],
       ),
     ];
     return Material(
@@ -437,6 +511,367 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
                   ],
                 ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildMobileMenuCard(
+    BuildContext context,
+    MenuItem item,
+    bool tracking,
+    StaffMember staff, {
+    required Color surface,
+    required Color border,
+    required bool isDark,
+  }) {
+    final tracked = tracking && item.isStockTracked;
+    final vegColor = item.isVeg ? AppColors.income : const Color(0xFF8D4925);
+    final accent = isDark ? AppColors.gold : AppColors.maroon;
+    final isUnassigned = item.category.isEmpty;
+
+    void editFull() {
+      if (_requireMenuEditAccess(context, staff, 'edit prices')) {
+        _showAddEditItemDialog(context, existingItem: item);
+      }
+    }
+
+    void renameOnly() {
+      if (_requireMenuEditAccess(context, staff, 'rename dishes')) {
+        _showQuickRenameDialog(context, item);
+      }
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: editFull,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Top Row: Veg mark + Item Name + Price Pill
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: vegColor, width: 1.3),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Icon(Icons.circle, size: 7, color: vegColor),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        item.name,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.25,
+                          color: isDark ? AppColors.parchment : AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: isDark ? 0.16 : 0.09),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: accent.withValues(alpha: 0.25)),
+                      ),
+                      child: Text(
+                        item.priceLabel,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+
+                // Metadata Chips: Collection, SKU, Packaging/Weight, Stock
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isUnassigned
+                            ? Colors.orange.withValues(alpha: 0.15)
+                            : (isDark ? AppColors.nightElevated : AppColors.surfaceSecondary),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: isUnassigned
+                              ? Colors.orange.withValues(alpha: 0.45)
+                              : (isDark ? AppColors.darkBorder : AppColors.sand),
+                        ),
+                      ),
+                      child: Text(
+                        isUnassigned ? 'Unassigned' : item.category,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: isUnassigned
+                              ? Colors.orange.shade700
+                              : (isDark ? AppColors.parchmentSecondary : AppColors.textSecondary),
+                        ),
+                      ),
+                    ),
+                    if (item.sku.trim().isNotEmpty)
+                      Text(
+                        item.sku,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+                        ),
+                      ),
+                    if (item.soldByWeight)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.bronzeGold.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          'By Weight',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? AppColors.gold : AppColors.bronzeGold,
+                          ),
+                        ),
+                      ),
+                    if (item.isPackaged)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.paymentCard.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'MRP',
+                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.paymentCard),
+                        ),
+                      ),
+                    if (tracked)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          ref.read(menuProvider.notifier).restockItem(item.id, 10);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('+10 units restocked for ${item.name}!')),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: (item.isOutOfStock || item.isLowStock ? AppColors.expense : AppColors.income)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '${item.isOutOfStock ? "Out" : item.isLowStock ? "Low" : "Stock"}: ${item.stockQuantity} · +10',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: item.isOutOfStock || item.isLowStock ? AppColors.expense : AppColors.income,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Divider(height: 1, color: border),
+                const SizedBox(height: 4),
+
+                // Card Footer: Availability Switch + Rename / Edit / Delete Actions
+                Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: item.isAvailable
+                                  ? AppColors.statusAvailable
+                                  : Theme.of(context).colorScheme.error,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              item.isAvailable ? 'Available' : 'Sold out',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: item.isAvailable
+                                    ? AppColors.statusAvailable
+                                    : Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Transform.scale(
+                            scale: 0.82,
+                            child: Semantics(
+                              label: 'Availability for ${item.name}',
+                              child: Switch(
+                                value: item.isAvailable,
+                                activeTrackColor: AppColors.income,
+                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                onChanged: (_) => ref.read(menuProvider.notifier).toggleAvailability(item.id),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Rename Item Name',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                      icon: const Icon(Icons.drive_file_rename_outline, size: 18),
+                      onPressed: renameOnly,
+                    ),
+                    IconButton(
+                      tooltip: 'Edit Item',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      onPressed: editFull,
+                    ),
+                    SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: PopupMenuButton<String>(
+                        tooltip: 'Item actions',
+                        padding: EdgeInsets.zero,
+                        iconSize: 19,
+                        onSelected: (action) {
+                          if (action == 'delete' && _requireMenuEditAccess(context, staff, 'delete items')) {
+                            _confirmDeleteItem(context, item);
+                          } else if (action == 'rename') {
+                            renameOnly();
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'rename', child: Text('Rename Item Name')),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete Item', style: TextStyle(color: AppColors.expense)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showQuickRenameDialog(BuildContext context, MenuItem item) {
+    final nameController = TextEditingController(text: item.name);
+    String? errorText;
+    bool saving = false;
+
+    showDialog(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          Future<void> saveRename() async {
+            final trimmed = nameController.text.trim();
+            if (trimmed.isEmpty) {
+              setDialogState(() => errorText = 'Item name cannot be empty.');
+              return;
+            }
+            if (trimmed == item.name) {
+              Navigator.of(ctx).pop();
+              return;
+            }
+            setDialogState(() {
+              saving = true;
+              errorText = null;
+            });
+            final ok = await ref.read(menuProvider.notifier).updateItem(item.copyWith(name: trimmed));
+            if (!ctx.mounted) return;
+            if (!ok) {
+              setDialogState(() {
+                saving = false;
+                errorText = SupabaseService.lastMenuError ?? 'Could not rename item. Check connection and try again.';
+              });
+              return;
+            }
+            Navigator.of(ctx).pop();
+            if (mounted) {
+              ScaffoldMessenger.of(this.context).showSnackBar(
+                SnackBar(content: Text('Renamed to "$trimmed"')),
+              );
+            }
+          }
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Text('Rename Menu Item'),
+            content: SizedBox(
+              width: 380,
+              child: TextField(
+                controller: nameController,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                onSubmitted: (_) => saveRename(),
+                decoration: InputDecoration(
+                  labelText: 'Item / Dish Name',
+                  border: const OutlineInputBorder(),
+                  errorText: errorText,
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: saving ? null : () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: saving ? null : saveRename,
+                child: Text(saving ? 'Saving...' : 'Save Name'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

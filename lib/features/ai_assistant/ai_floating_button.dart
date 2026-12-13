@@ -39,7 +39,9 @@ class _AiFloatingButtonState extends ConsumerState<AiFloatingButton> with Single
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width >= 900;
+    final width = MediaQuery.of(context).size.width;
+    final isDesktop = width >= 900;
+    final isCompactMobile = width < 650;
 
     return AnimatedBuilder(
       animation: _pulse,
@@ -51,16 +53,16 @@ class _AiFloatingButtonState extends ConsumerState<AiFloatingButton> with Single
       },
       child: Material(
         color: Colors.transparent,
-        elevation: 8,
-        shadowColor: const Color(0xFF6366F1).withValues(alpha: 0.45),
+        elevation: isCompactMobile ? 5 : 8,
+        shadowColor: const Color(0xFF6366F1).withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(28),
         child: InkWell(
           onTap: () => AiAssistantSheet.show(context),
           borderRadius: BorderRadius.circular(28),
           child: Container(
             padding: EdgeInsets.symmetric(
-              horizontal: isDesktop ? 18 : 14,
-              vertical: isDesktop ? 12 : 10,
+              horizontal: isDesktop ? 18 : (isCompactMobile ? 12 : 14),
+              vertical: isDesktop ? 12 : (isCompactMobile ? 8 : 10),
             ),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
@@ -75,8 +77,8 @@ class _AiFloatingButtonState extends ConsumerState<AiFloatingButton> with Single
               ),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF6366F1).withValues(alpha: 0.45),
-                  blurRadius: 16,
+                  color: const Color(0xFF6366F1).withValues(alpha: 0.38),
+                  blurRadius: isCompactMobile ? 10 : 16,
                   offset: const Offset(0, 4),
                 ),
               ],
@@ -84,17 +86,17 @@ class _AiFloatingButtonState extends ConsumerState<AiFloatingButton> with Single
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
+                Icon(
                   Icons.auto_awesome,
                   color: Colors.white,
-                  size: 20,
+                  size: isCompactMobile ? 17 : 20,
                 ),
-                const SizedBox(width: 8),
+                SizedBox(width: isCompactMobile ? 5 : 8),
                 Text(
-                  isDesktop ? 'AI Assistant' : 'Ask AI',
-                  style: const TextStyle(
+                  isDesktop ? 'AI Assistant' : (isCompactMobile ? 'AI' : 'Ask AI'),
+                  style: TextStyle(
                     color: Colors.white,
-                    fontSize: 13,
+                    fontSize: isCompactMobile ? 12 : 13,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.3,
                   ),

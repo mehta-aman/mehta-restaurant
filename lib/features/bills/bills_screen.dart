@@ -374,9 +374,11 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
         children: [
           // Top Header Deck
           Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isDesktop ? 28 : 16,
-              vertical: 20,
+            padding: EdgeInsets.fromLTRB(
+              isDesktop ? 28 : 14,
+              isDesktop ? 20 : 14,
+              isDesktop ? 28 : 14,
+              isDesktop ? 20 : 12,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,8 +386,12 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                 // Title & Top Actions
                 Row(
                   children: [
-                    Expanded(child: WorkspaceTitle('Bills & Invoices Management', compact: !isDesktop)),
-                    // Action Buttons
+                    Expanded(
+                      child: WorkspaceTitle(
+                        isDesktop ? 'Bills & Invoices Management' : 'Bills',
+                        compact: !isDesktop,
+                      ),
+                    ),
                     // Bulk Delete Button (Active when selected)
                     if (_selectedInvoiceIds.isNotEmpty) ...[
                       ElevatedButton.icon(
@@ -393,33 +399,50 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                           backgroundColor: Colors.red.shade700,
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          padding: EdgeInsets.symmetric(horizontal: isDesktop ? 14 : 10, vertical: 10),
                         ),
-                        icon: const Icon(Icons.delete_sweep_rounded, size: 18),
-                        label: Text('Delete Selected (${_selectedInvoiceIds.length})'),
+                        icon: const Icon(Icons.delete_sweep_rounded, size: 17),
+                        label: Text(
+                          isDesktop
+                              ? 'Delete Selected (${_selectedInvoiceIds.length})'
+                              : '(${_selectedInvoiceIds.length})',
+                        ),
                         onPressed: _handleBulkDelete,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                     ],
 
                     // Sync Cloud Button
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    if (!isDesktop)
+                      IconButton.outlined(
+                        tooltip: 'Cloud Sync',
+                        icon: _isSyncing
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 18),
+                        onPressed: _isSyncing ? null : _syncWithCloud,
+                      )
+                    else
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        icon: _isSyncing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 18),
+                        label: const Text('Cloud Sync'),
+                        onPressed: _isSyncing ? null : _syncWithCloud,
                       ),
-                      icon: _isSyncing
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.sync_rounded, size: 18),
-                      label: const Text('Cloud Sync'),
-                      onPressed: _isSyncing ? null : _syncWithCloud,
-                    ),
 
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 4),
 
                     // Purge All History Menu
                     PopupMenuButton<String>(
@@ -490,8 +513,8 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
           // Filters & Search Bar Deck
           Container(
             padding: EdgeInsets.symmetric(
-              horizontal: isDesktop ? 28 : 16,
-              vertical: 12,
+              horizontal: isDesktop ? 28 : 14,
+              vertical: 10,
             ),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF1A1B1E) : const Color(0xFFF1F2F0),
@@ -501,87 +524,111 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                 ),
               ),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Select All Checkbox
-                if (filteredInvoices.isNotEmpty) ...[
-                  Checkbox(
-                    value: allSelected,
-                    tristate: _selectedInvoiceIds.isNotEmpty && !allSelected,
-                    onChanged: (val) {
-                      setState(() {
-                        if (val == true) {
-                          _selectedInvoiceIds.addAll(filteredInvoices.map((i) => i.id));
-                        } else {
-                          _selectedInvoiceIds.clear();
-                        }
-                      });
-                    },
-                  ),
-                  const SizedBox(width: 4),
-                ],
-
-                // Search field
-                Expanded(
-                  child: Container(
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkCard : Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isDark ? AppColors.darkBorder : AppColors.border,
+                Row(
+                  children: [
+                    if (filteredInvoices.isNotEmpty) ...[
+                      Checkbox(
+                        value: allSelected,
+                        tristate: _selectedInvoiceIds.isNotEmpty && !allSelected,
+                        onChanged: (val) {
+                          setState(() {
+                            if (val == true) {
+                              _selectedInvoiceIds.addAll(filteredInvoices.map((i) => i.id));
+                            } else {
+                              _selectedInvoiceIds.clear();
+                            }
+                          });
+                        },
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    Expanded(
+                      child: Container(
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: isDark ? AppColors.darkCard : Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isDark ? AppColors.darkBorder : AppColors.border,
+                          ),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: isDark ? AppColors.darkTextSecondary : AppColors.textMuted,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _searchController,
+                                style: const TextStyle(fontSize: 12.5),
+                                decoration: const InputDecoration(
+                                  hintText: 'Search by Bill #, customer name, phone, table...',
+                                  hintStyle: TextStyle(fontSize: 12),
+                                  border: InputBorder.none,
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                            ),
+                            if (_searchQuery.isNotEmpty)
+                              GestureDetector(
+                                onTap: () => _searchController.clear(),
+                                child: const Icon(Icons.close_rounded, size: 16),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    if (isDesktop) ...[
+                      const SizedBox(width: 12),
+                      _buildFilterChip('All Time', 'All', _dateFilter, (v) => setState(() => _dateFilter = v)),
+                      const SizedBox(width: 6),
+                      _buildFilterChip('Today', 'Today', _dateFilter, (v) => setState(() => _dateFilter = v)),
+                      const SizedBox(width: 6),
+                      _buildFilterChip('This Week', 'Week', _dateFilter, (v) => setState(() => _dateFilter = v)),
+                      const SizedBox(width: 12),
+                      _buildStatusFilterChip('All', 'All', _statusFilter, (v) => setState(() => _statusFilter = v)),
+                      const SizedBox(width: 6),
+                      _buildStatusFilterChip('Paid', 'Paid', _statusFilter, (v) => setState(() => _statusFilter = v)),
+                      const SizedBox(width: 6),
+                      _buildStatusFilterChip('Khata', 'Credit', _statusFilter, (v) => setState(() => _statusFilter = v)),
+                      const SizedBox(width: 6),
+                      _buildStatusFilterChip('Voided', 'Voided', _statusFilter, (v) => setState(() => _statusFilter = v)),
+                    ],
+                  ],
+                ),
+                if (!isDesktop) ...[
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.search_rounded,
-                          size: 18,
-                          color: isDark ? AppColors.darkTextSecondary : AppColors.textMuted,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            style: const TextStyle(fontSize: 12.5),
-                            decoration: const InputDecoration(
-                              hintText: 'Search by Bill #, customer name, phone, table...',
-                              hintStyle: TextStyle(fontSize: 12),
-                              border: InputBorder.none,
-                              isDense: true,
-                              contentPadding: EdgeInsets.zero,
-                            ),
-                          ),
-                        ),
-                        if (_searchQuery.isNotEmpty)
-                          GestureDetector(
-                            onTap: () => _searchController.clear(),
-                            child: const Icon(Icons.close_rounded, size: 16),
-                          ),
+                        _buildFilterChip('All Time', 'All', _dateFilter, (v) => setState(() => _dateFilter = v)),
+                        const SizedBox(width: 6),
+                        _buildFilterChip('Today', 'Today', _dateFilter, (v) => setState(() => _dateFilter = v)),
+                        const SizedBox(width: 6),
+                        _buildFilterChip('This Week', 'Week', _dateFilter, (v) => setState(() => _dateFilter = v)),
+                        const SizedBox(width: 10),
+                        Container(width: 1, height: 18, color: isDark ? AppColors.darkBorder : AppColors.border),
+                        const SizedBox(width: 10),
+                        _buildStatusFilterChip('All', 'All', _statusFilter, (v) => setState(() => _statusFilter = v)),
+                        const SizedBox(width: 6),
+                        _buildStatusFilterChip('Paid', 'Paid', _statusFilter, (v) => setState(() => _statusFilter = v)),
+                        const SizedBox(width: 6),
+                        _buildStatusFilterChip('Khata', 'Credit', _statusFilter, (v) => setState(() => _statusFilter = v)),
+                        const SizedBox(width: 6),
+                        _buildStatusFilterChip('Voided', 'Voided', _statusFilter, (v) => setState(() => _statusFilter = v)),
                       ],
                     ),
                   ),
-                ),
-
-                const SizedBox(width: 12),
-
-                // Date Filter Pills
-                _buildFilterChip('All Time', 'All', _dateFilter, (v) => setState(() => _dateFilter = v)),
-                const SizedBox(width: 6),
-                _buildFilterChip('Today', 'Today', _dateFilter, (v) => setState(() => _dateFilter = v)),
-                const SizedBox(width: 6),
-                _buildFilterChip('This Week', 'Week', _dateFilter, (v) => setState(() => _dateFilter = v)),
-                const SizedBox(width: 12),
-
-                // Status Filter Pills
-                _buildStatusFilterChip('All', 'All', _statusFilter, (v) => setState(() => _statusFilter = v)),
-                const SizedBox(width: 6),
-                _buildStatusFilterChip('Paid', 'Paid', _statusFilter, (v) => setState(() => _statusFilter = v)),
-                const SizedBox(width: 6),
-                _buildStatusFilterChip('Khata', 'Credit', _statusFilter, (v) => setState(() => _statusFilter = v)),
-                const SizedBox(width: 6),
-                _buildStatusFilterChip('Voided', 'Voided', _statusFilter, (v) => setState(() => _statusFilter = v)),
+                ],
               ],
             ),
           ),
@@ -621,7 +668,7 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
             child: Icon(icon, color: color, size: 18),
           ),
           const SizedBox(width: 10),
-          Expanded(
+          Flexible(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -982,7 +1029,7 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
 
   Widget _buildMobileCardsList(List<Invoice> invoices, bool isDark) {
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
       itemCount: invoices.length,
       itemBuilder: (context, index) {
         final inv = invoices[index];

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_typography.dart';
 import '../../core/brand_logo.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
@@ -25,7 +26,6 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
   String _enteredPin = '';
   String? _errorMessage;
   bool _isVerifying = false;
-  StaffMember? _selectedStaff;
   late Timer _clockTimer;
   DateTime _currentTime = DateTime.now();
   final FocusNode _keyboardFocusNode = FocusNode();
@@ -135,24 +135,14 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     // 2. Offline / Local Fallback Path
     setState(() => _isVerifying = false);
 
-    StaffMember? matched;
-    if (_selectedStaff != null) {
-      if (_selectedStaff!.pin == _enteredPin) {
-        matched = _selectedStaff;
-      }
-    } else {
-      matched = staffList.where((s) => s.pin == _enteredPin).firstOrNull;
-    }
-
+    final matched = staffList.where((s) => s.pin == _enteredPin).firstOrNull;
     if (matched != null) {
       _loginSuccessful(matched);
     } else {
       _shake();
       setState(() {
         _enteredPin = '';
-        _errorMessage = _selectedStaff != null
-            ? 'Incorrect PIN for ${_selectedStaff!.name}! Please try again.'
-            : 'Incorrect PIN! Please try again.';
+        _errorMessage = 'Incorrect PIN! Please try again.';
       });
     }
   }
@@ -172,7 +162,6 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth >= 950;
-    final staffList = ref.watch(staffDirectoryProvider);
     final isCloudConnected = ref.watch(supabaseConnectionProvider);
 
     return Scaffold(
@@ -228,116 +217,60 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
         },
         child: SafeArea(
           child: isDesktop
-              ? _buildDesktopLayout(isDark, staffList, isCloudConnected)
-              : _buildMobileLayout(isDark, staffList, isCloudConnected),
+              ? _buildDesktopLayout(isDark, isCloudConnected)
+              : _buildMobileLayout(isDark, isCloudConnected, screenWidth),
         ),
       ),
     );
   }
 
   // ==========================================
-  // DESKTOP TWO-COLUMN LAYOUT
+  // DESKTOP CENTERED HERITAGE TERMINAL LAYOUT
   // ==========================================
-  Widget _buildDesktopLayout(bool isDark, List<StaffMember> staffList, bool isCloudConnected) {
-    return Row(
+  Widget _buildDesktopLayout(bool isDark, bool isCloudConnected) {
+    return Column(
       children: [
-        // Left Column: Branding, Clock & Staff Directory
         Expanded(
-          flex: 6,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 36),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.nightSurface : AppColors.surface,
-              border: Border(
-                right: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1),
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 980),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Left Showcase: Big Crest Logo, Brand Name, Heritage Seal & Clock
+                    Expanded(
+                      flex: 5,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 44),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _buildBrandShowcase(isDark: isDark, isDesktop: true, screenWidth: 1280),
+                            const SizedBox(height: 24),
+                            _buildLiveClockPill(isDark, isCloudConnected),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // Right Showcase: PIN Authentication Card
+                    Flexible(
+                      flex: 5,
+                      child: _buildPinCard(isDark, keySize: 62, cardWidth: 380),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top Brand & Clock Row
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(child: _buildBrandHeader()),
-                    const SizedBox(width: 16),
-                    _buildLiveClock(isDark, isCloudConnected),
-                  ],
-                ),
-                const SizedBox(height: 36),
-
-                // Section Title
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Select Staff Profile',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Click your profile or enter your 4-digit PIN directly',
-                            style: TextStyle(fontSize: 13, color: Colors.grey),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_selectedStaff != null) ...[
-                      const SizedBox(width: 8),
-                      TextButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _selectedStaff = null;
-                            _enteredPin = '';
-                            _errorMessage = null;
-                          });
-                        },
-                        icon: const Icon(Icons.refresh_rounded, size: 16),
-                        label: const Text('Reset Selection', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 18),
-
-                // Staff Cards Grid
-                Expanded(
-                  child: GridView.builder(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
-                      childAspectRatio: 2.3,
-                    ),
-                    itemCount: staffList.length,
-                    itemBuilder: (ctx, i) {
-                      final staff = staffList[i];
-                      final isSelected = _selectedStaff?.id == staff.id;
-                      return _buildStaffProfileCard(staff, isSelected, isDark);
-                    },
-                  ),
-                ),
-
-                // Quick PIN Reference Legend
-                _buildPinLegend(isDark),
-              ],
             ),
           ),
         ),
-
-        // Right Column: Keypad & PIN Authentication Card
-        Expanded(
-          flex: 4,
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-              child: _buildPinCard(isDark),
-            ),
-          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+          child: _buildPinLegend(isDark),
         ),
       ],
     );
@@ -346,123 +279,122 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
   // ==========================================
   // MOBILE / TABLET VERTICAL LAYOUT
   // ==========================================
-  Widget _buildMobileLayout(bool isDark, List<StaffMember> staffList, bool isCloudConnected) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Column(
-        children: [
-          _buildBrandHeader(),
-          const SizedBox(height: 12),
-          _buildLiveClock(isDark, isCloudConnected),
-          const SizedBox(height: 20),
-
-          // Horizontal scroll of staff profiles
-          SizedBox(
-            height: 92,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: staffList.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (ctx, i) {
-                final staff = staffList[i];
-                final isSelected = _selectedStaff?.id == staff.id;
-                return SizedBox(width: 170, child: _buildStaffProfileCard(staff, isSelected, isDark));
-              },
+  Widget _buildMobileLayout(bool isDark, bool isCloudConnected, double screenWidth) {
+    final compact = screenWidth < 370;
+    final keySize = compact ? 54.0 : 60.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 20, vertical: 16),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: (constraints.maxHeight - 32).clamp(0.0, double.infinity)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  children: [
+                    const SizedBox(height: 4),
+                    _buildBrandShowcase(isDark: isDark, isDesktop: false, screenWidth: screenWidth),
+                    const SizedBox(height: 12),
+                    _buildLiveClockPill(isDark, isCloudConnected),
+                    const SizedBox(height: 18),
+                    _buildPinCard(
+                      isDark,
+                      keySize: keySize,
+                      cardWidth: (screenWidth - (compact ? 28 : 40)).clamp(272.0, 380.0),
+                      compact: compact,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                _buildPinLegend(isDark),
+              ],
             ),
           ),
-          const SizedBox(height: 20),
-
-          // PIN Pad Card
-          _buildPinCard(isDark),
-          const SizedBox(height: 16),
-          _buildPinLegend(isDark),
-        ],
-      ),
+        );
+      },
     );
   }
 
   // ==========================================
-  // BRAND & CLOCK HEADER
+  // HERO BRAND SHOWCASE (BIGGER LOGO + TITLE)
   // ==========================================
-  Widget _buildBrandHeader() {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const BrandLogo(size: 56, borderRadius: 14),
-        const SizedBox(width: 14),
-        Flexible(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'MEHTA RESTAURANT',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1.0),
-              ),
-              const SizedBox(height: 3),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.maroon,
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    child: const Text(
-                      'SINCE 1955',
-                      style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.gold,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Flexible(
-                    child: Text(
-                      'POS Terminal & Operational Session',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: AppColors.warmGray, fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildLiveClock(bool isDark, bool isCloudConnected) {
-    final timeStr = DateFormat('hh:mm:ss a').format(_currentTime);
-    final dateStr = DateFormat('EEEE, d MMM yyyy').format(_currentTime);
+  Widget _buildBrandShowcase({
+    required bool isDark,
+    required bool isDesktop,
+    required double screenWidth,
+  }) {
+    final logoSize = isDesktop ? 132.0 : (screenWidth < 360 ? 84.0 : 102.0);
+    final titleSize = isDesktop ? 34.0 : (screenWidth < 360 ? 22.0 : 27.0);
+    final titleColor = isDark ? AppColors.parchment : AppColors.maroonDeep;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(timeStr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
-        const SizedBox(height: 2),
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        Container(
+          padding: EdgeInsets.all(isDesktop ? 10 : 7),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [
+                AppColors.gold.withValues(alpha: isDark ? 0.22 : 0.28),
+                AppColors.maroon.withValues(alpha: 0.0),
+              ],
+            ),
+            border: Border.all(
+              color: AppColors.bronzeGold.withValues(alpha: 0.45),
+              width: 1.5,
+            ),
+          ),
+          child: BrandLogo(
+            size: logoSize,
+            borderRadius: isDesktop ? 28 : 22,
+          ),
+        ),
+        SizedBox(height: isDesktop ? 20 : 14),
+        Text(
+          'MEHTA RESTAURANT',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: AppTypography.display,
+            fontSize: titleSize,
+            fontWeight: FontWeight.w700,
+            letterSpacing: isDesktop ? 1.8 : 1.2,
+            height: 1.15,
+            color: titleColor,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
           children: [
             Container(
-              width: 7,
-              height: 7,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
-                color: isCloudConnected ? const Color(0xFF10B981) : Colors.orange,
-                shape: BoxShape.circle,
+                color: AppColors.maroon,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.gold.withValues(alpha: 0.65), width: 1),
+              ),
+              child: const Text(
+                'SINCE 1955',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.gold,
+                  letterSpacing: 1.2,
+                ),
               ),
             ),
-            const SizedBox(width: 5),
             Text(
-              '$dateStr • ${isCloudConnected ? "Supabase Live" : "Local POS"}',
-              style: const TextStyle(fontSize: 10.5, color: Colors.grey),
+              'POS Terminal & Operations',
+              style: TextStyle(
+                fontSize: isDesktop ? 13 : 12,
+                color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
@@ -470,111 +402,69 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     );
   }
 
-  // ==========================================
-  // STAFF PROFILE CARD
-  // ==========================================
-  Widget _buildStaffProfileCard(StaffMember staff, bool isSelected, bool isDark) {
-    Color roleBadgeColor = AppColors.paymentCard;
-    if (staff.role == StaffRole.owner) roleBadgeColor = AppColors.maroon;
-    if (staff.role == StaffRole.manager) roleBadgeColor = AppColors.bronzeGold;
-    if (staff.role == StaffRole.cashier) roleBadgeColor = AppColors.income;
-    if (staff.role == StaffRole.kitchen) roleBadgeColor = AppColors.terracotta;
+  Widget _buildLiveClockPill(bool isDark, bool isCloudConnected) {
+    final timeStr = DateFormat('hh:mm:ss a').format(_currentTime);
+    final dateStr = DateFormat('EEE, d MMM yyyy').format(_currentTime);
 
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _selectedStaff = staff;
-          _enteredPin = '';
-          _errorMessage = null;
-        });
-        _keyboardFocusNode.requestFocus();
-      },
-      borderRadius: BorderRadius.circular(16),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? roleBadgeColor.withValues(alpha: 0.14)
-              : (isDark ? AppColors.nightElevated : AppColors.cream),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? roleBadgeColor : (isDark ? AppColors.darkBorder : AppColors.sand),
-            width: isSelected ? 2 : 1,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.nightSurface : AppColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          Text(
+            timeStr,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: isDark ? AppColors.parchment : AppColors.ink,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: roleBadgeColor.withValues(alpha: 0.22),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.nightSurface : Colors.white,
-                shape: BoxShape.circle,
-                border: Border.all(color: isSelected ? roleBadgeColor : Colors.transparent, width: 1.5),
-              ),
-              child: Text(staff.avatarIcon, style: const TextStyle(fontSize: 22)),
+          Text(
+            '• $dateStr',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    staff.name,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                      color: isSelected ? (isDark ? Colors.white : Colors.black87) : null,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: roleBadgeColor.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              staff.roleDisplayName.toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.bold,
-                                color: roleBadgeColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (isSelected) ...[
-                        const SizedBox(width: 3),
-                        Icon(Icons.check_circle_rounded, color: roleBadgeColor, size: 16),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: (isCloudConnected ? AppColors.income : Colors.orange).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
             ),
-          ],
-        ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: isCloudConnected ? const Color(0xFF10B981) : Colors.orange,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  isCloudConnected ? 'Live' : 'Local',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: isCloudConnected ? const Color(0xFF10B981) : Colors.orange.shade700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -582,15 +472,20 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
   // ==========================================
   // PIN PAD & AUTHENTICATION CARD
   // ==========================================
-  Widget _buildPinCard(bool isDark) {
+  Widget _buildPinCard(
+    bool isDark, {
+    required double keySize,
+    required double cardWidth,
+    bool compact = false,
+  }) {
     final pinAccent = isDark ? AppColors.gold : AppColors.maroon;
     return Container(
-      width: 380,
-      padding: const EdgeInsets.all(28),
+      width: cardWidth,
+      padding: EdgeInsets.all(compact ? 18 : 24),
       decoration: BoxDecoration(
         color: isDark ? AppColors.nightSurface : AppColors.surface,
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1.2),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.08),
@@ -602,41 +497,27 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Target Staff Header
-          if (_selectedStaff != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: pinAccent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_selectedStaff!.avatarIcon, style: const TextStyle(fontSize: 16)),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${_selectedStaff!.name} (${_selectedStaff!.roleDisplayName})',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pinAccent),
-                  ),
-                ],
-              ),
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: pinAccent.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
             ),
-            const SizedBox(height: 12),
-          ] else ...[
-            Icon(Icons.lock_outline_rounded, size: 32, color: pinAccent),
-            const SizedBox(height: 6),
-            const Text('Enter Staff PIN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text(
-              'Type your 4-digit code to log in',
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
-              ),
+            child: Icon(Icons.lock_outline_rounded, size: 22, color: pinAccent),
+          ),
+          const SizedBox(height: 10),
+          const Text('Enter Staff PIN', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 3),
+          Text(
+            'Enter your 4-digit passcode to unlock',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
             ),
-            const SizedBox(height: 14),
-          ],
+          ),
+          const SizedBox(height: 16),
 
           // Animated PIN Circles with Shake on Error
           AnimatedBuilder(
@@ -651,10 +532,11 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(4, (index) {
                 final isFilled = index < _enteredPin.length;
-                return Container(
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
                   margin: const EdgeInsets.symmetric(horizontal: 9),
-                  width: 18,
-                  height: 18,
+                  width: 17,
+                  height: 17,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: isFilled
@@ -669,9 +551,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
                     boxShadow: isFilled
                         ? [
                             BoxShadow(
-                              color: (_errorMessage != null ? AppColors.expense : pinAccent).withValues(
-                                alpha: 0.4,
-                              ),
+                              color: (_errorMessage != null ? AppColors.expense : pinAccent).withValues(alpha: 0.4),
                               blurRadius: 8,
                             ),
                           ]
@@ -689,7 +569,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: Colors.red.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -699,7 +579,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
                   Flexible(
                     child: Text(
                       _errorMessage!,
-                      style: const TextStyle(fontSize: 11, color: Colors.red, fontWeight: FontWeight.bold),
+                      style: const TextStyle(fontSize: 11.5, color: Colors.red, fontWeight: FontWeight.bold),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -708,16 +588,16 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
             ),
           ] else if (_isVerifying) ...[
             const SizedBox(height: 12),
-            const Row(
+            Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
                   width: 12,
                   height: 12,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFE11D48)),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: pinAccent),
                 ),
-                SizedBox(width: 8),
-                Text('Verifying staff credentials...', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                const SizedBox(width: 8),
+                const Text('Verifying passcode...', style: TextStyle(fontSize: 11.5, color: Colors.grey)),
               ],
             ),
           ] else ...[
@@ -725,61 +605,77 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
           ],
 
           // 3x4 Numeric Keypad
-          _buildNumericKeypad(isDark),
+          _buildNumericKeypad(isDark, keySize: keySize),
         ],
       ),
     );
   }
 
-  Widget _buildNumericKeypad(bool isDark) {
+  Widget _buildNumericKeypad(bool isDark, {required double keySize}) {
+    final rowGap = keySize < 58 ? 10.0 : 12.0;
+    final colGap = keySize < 58 ? 12.0 : 16.0;
     return Column(
       children: [
-        _buildKeypadRow(['1', '2', '3'], isDark),
-        const SizedBox(height: 12),
-        _buildKeypadRow(['4', '5', '6'], isDark),
-        const SizedBox(height: 12),
-        _buildKeypadRow(['7', '8', '9'], isDark),
-        const SizedBox(height: 12),
+        _buildKeypadRow(['1', '2', '3'], isDark, keySize: keySize, colGap: colGap),
+        SizedBox(height: rowGap),
+        _buildKeypadRow(['4', '5', '6'], isDark, keySize: keySize, colGap: colGap),
+        SizedBox(height: rowGap),
+        _buildKeypadRow(['7', '8', '9'], isDark, keySize: keySize, colGap: colGap),
+        SizedBox(height: rowGap),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _buildSpecialKey('C', 'Clear', _onClear, isDark, color: Colors.grey),
-            const SizedBox(width: 14),
-            _buildDigitKey('0', isDark),
-            const SizedBox(width: 14),
-            _buildSpecialKey('⌫', 'Backspace', _onBackspace, isDark, color: AppColors.maroon),
+            _buildSpecialKey(
+              'C',
+              'Clear',
+              _onClear,
+              isDark,
+              keySize: keySize,
+              color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+            ),
+            SizedBox(width: colGap),
+            _buildDigitKey('0', isDark, keySize: keySize),
+            SizedBox(width: colGap),
+            _buildSpecialKey(
+              '⌫',
+              'Backspace',
+              _onBackspace,
+              isDark,
+              keySize: keySize,
+              color: isDark ? AppColors.gold : AppColors.maroon,
+            ),
           ],
         ),
       ],
     );
   }
 
-  Widget _buildKeypadRow(List<String> digits, bool isDark) {
+  Widget _buildKeypadRow(List<String> digits, bool isDark, {required double keySize, required double colGap}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         for (int i = 0; i < digits.length; i++) ...[
-          if (i > 0) const SizedBox(width: 14),
-          _buildDigitKey(digits[i], isDark),
+          if (i > 0) SizedBox(width: colGap),
+          _buildDigitKey(digits[i], isDark, keySize: keySize),
         ],
       ],
     );
   }
 
-  Widget _buildDigitKey(String digit, bool isDark) {
+  Widget _buildDigitKey(String digit, bool isDark, {required double keySize}) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: () => _onDigitPress(digit),
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(keySize / 2),
         child: Container(
-          width: 64,
-          height: 64,
+          width: keySize,
+          height: keySize,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isDark ? AppColors.nightElevated : AppColors.surfaceSecondary,
             shape: BoxShape.circle,
-            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1.5),
+            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1.4),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
@@ -791,7 +687,7 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
           child: Text(
             digit,
             style: TextStyle(
-              fontSize: 24,
+              fontSize: keySize < 58 ? 21 : 23,
               fontWeight: FontWeight.bold,
               color: isDark ? AppColors.parchment : AppColors.ink,
             ),
@@ -806,25 +702,26 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
     String tooltip,
     VoidCallback onTap,
     bool isDark, {
+    required double keySize,
     required Color color,
   }) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(keySize / 2),
         child: Container(
-          width: 64,
-          height: 64,
+          width: keySize,
+          height: keySize,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isDark ? AppColors.nightElevated : AppColors.surfaceSecondary,
             shape: BoxShape.circle,
-            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1.5),
+            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1.4),
           ),
           child: Text(
             symbol,
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color),
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: color),
           ),
         ),
       ),
@@ -832,26 +729,84 @@ class _StaffLoginWindowState extends ConsumerState<StaffLoginWindow> with Single
   }
 
   // ==========================================
-  // QUICK PIN LEGEND FOR DEMO / ORIENTATION
+  // REDESIGNED BOTTOM DEFAULT PINS LEGEND
   // ==========================================
   Widget _buildPinLegend(bool isDark) {
+    const pins = [
+      (role: 'Owner', pin: '1234', color: AppColors.maroon),
+      (role: 'Manager', pin: '9999', color: AppColors.bronzeGold),
+      (role: 'Cashier', pin: '2222', color: AppColors.income),
+      (role: 'Waiter', pin: '1001', color: AppColors.paymentCard),
+      (role: 'Kitchen', pin: '3333', color: AppColors.terracotta),
+    ];
+
     return Container(
+      constraints: const BoxConstraints(maxWidth: 780),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.nightElevated : AppColors.cream,
-        borderRadius: BorderRadius.circular(12),
+        color: isDark ? AppColors.nightSurface.withValues(alpha: 0.9) : AppColors.surface.withValues(alpha: 0.95),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand),
       ),
-      child: const Row(
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.info_outline_rounded, size: 14, color: Colors.grey),
-          SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              'Default PINs: Owner (1234) • Manager (9999) • Cashier (2222) • Waiter (1001) • Kitchen (3333)',
-              style: TextStyle(fontSize: 11, color: Colors.grey),
+          Text(
+            'DEFAULT STAFF PINS',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.1,
+              color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
             ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final p in pins)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.nightElevated : AppColors.cream,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: (isDark ? AppColors.gold : p.color).withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(color: p.color, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        p.role,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? AppColors.parchmentSecondary : AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        p.pin,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: isDark ? AppColors.gold : p.color,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
         ],
       ),

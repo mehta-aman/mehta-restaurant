@@ -143,5 +143,27 @@ void main() {
       expect(loggedInStaff, isNull);
       expect(find.textContaining('Incorrect PIN'), findsOneWidget);
     });
+
+    testWidgets('Lock screen hides staff cards and shows default PIN chips on mobile without overflow', (tester) async {
+      for (final size in [const Size(320, 740), const Size(390, 844)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: MaterialApp(home: StaffLoginWindow()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('MEHTA RESTAURANT'), findsOneWidget);
+        expect(find.text('Select Staff Profile'), findsNothing);
+        expect(find.text('DEFAULT STAFF PINS'), findsOneWidget);
+        expect(find.text('1234'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
   });
 }

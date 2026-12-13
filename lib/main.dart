@@ -178,54 +178,128 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
       );
     }
 
-    // Responsive Mobile (iPhone) Bottom Navigation Shell matching reference
+    final selectedNavAccent = isDark ? AppColors.gold : AppColors.maroon;
+    final mobileSlot = switch (safeIndex) {
+      0 => 0,
+      1 => 1,
+      2 => 2,
+      5 => 3,
+      _ => 4,
+    };
+    final inMoreSection = mobileSlot == 4;
+
+    // Responsive Mobile Bottom Navigation Shell
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
       floatingActionButton: const AiFloatingButton(),
       body: screens[safeIndex],
-      bottomNavigationBar: NavigationBar(
-        height: 64,
-        selectedIndex: safeIndex <= 2 ? safeIndex : 3,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-        indicatorColor: AppColors.primaryLight,
-        onDestinationSelected: (index) {
-          if (index < 3) {
-            setState(() => _currentIndex = index);
-          } else {
-            _showMobileMoreBottomSheet(context, isDark);
-          }
-        },
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.home_outlined, size: 22),
-            selectedIcon: Icon(Icons.home, color: AppColors.primary, size: 22),
-            label: 'Home',
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkCard : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          border: Border(
+            top: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.sand, width: 1),
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.table_restaurant_outlined, size: 22),
-            selectedIcon: Icon(Icons.table_restaurant, color: AppColors.primary, size: 22),
-            label: 'Tables',
-          ),
-          NavigationDestination(
-            icon: Badge(
-              label: Text('$activeKotCount'),
-              isLabelVisible: activeKotCount > 0,
-              child: const Icon(Icons.receipt_long_outlined, size: 22),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.06),
+              blurRadius: 16,
+              offset: const Offset(0, -4),
             ),
-            selectedIcon: Badge(
-              label: Text('$activeKotCount'),
-              isLabelVisible: activeKotCount > 0,
-              child: const Icon(Icons.receipt_long, color: AppColors.primary, size: 22),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          child: NavigationBarTheme(
+            data: NavigationBarThemeData(
+              height: 66,
+              backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+              surfaceTintColor: Colors.transparent,
+              indicatorColor: selectedNavAccent.withValues(alpha: isDark ? 0.2 : 0.12),
+              indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              iconTheme: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return IconThemeData(color: selectedNavAccent, size: 22);
+                }
+                return IconThemeData(
+                  color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+                  size: 21,
+                );
+              }),
+              labelTextStyle: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return TextStyle(
+                    color: selectedNavAccent,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                  );
+                }
+                return TextStyle(
+                  color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+                  fontWeight: FontWeight.w500,
+                  fontSize: 11,
+                );
+              }),
             ),
-            label: 'Orders',
+            child: NavigationBar(
+              elevation: 0,
+              selectedIndex: mobileSlot,
+              onDestinationSelected: (slot) {
+                switch (slot) {
+                  case 0:
+                  case 1:
+                  case 2:
+                    setState(() => _currentIndex = slot);
+                  case 3:
+                    setState(() => _currentIndex = 5);
+                  case 4:
+                    _showMobileMoreBottomSheet(context, isDark, safeIndex);
+                }
+              },
+              destinations: [
+                const NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: 'Home',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.table_restaurant_outlined),
+                  selectedIcon: Icon(Icons.table_restaurant_rounded),
+                  label: 'Tables',
+                ),
+                NavigationDestination(
+                  icon: Badge(
+                    label: Text('$activeKotCount'),
+                    isLabelVisible: activeKotCount > 0,
+                    child: const Icon(Icons.receipt_long_outlined),
+                  ),
+                  selectedIcon: Badge(
+                    label: Text('$activeKotCount'),
+                    isLabelVisible: activeKotCount > 0,
+                    child: const Icon(Icons.receipt_long_rounded),
+                  ),
+                  label: 'Orders',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.restaurant_menu_outlined),
+                  selectedIcon: Icon(Icons.restaurant_menu_rounded),
+                  label: 'Menu',
+                ),
+                NavigationDestination(
+                  icon: Badge(
+                    smallSize: 7,
+                    backgroundColor: AppColors.gold,
+                    isLabelVisible: inMoreSection,
+                    child: const Icon(Icons.grid_view_rounded),
+                  ),
+                  selectedIcon: const Icon(Icons.grid_view_rounded),
+                  label: 'More',
+                ),
+              ],
+            ),
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.more_horiz_rounded, size: 22),
-            selectedIcon: Icon(Icons.more_horiz_rounded, color: AppColors.primary, size: 22),
-            label: 'More',
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -655,73 +729,223 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
   }
 
   // --- MOBILE MORE BOTTOM SHEET ---
-  void _showMobileMoreBottomSheet(BuildContext context, bool isDark) {
+  void _showMobileMoreBottomSheet(BuildContext context, bool isDark, int activeIndex) {
+    final accent = isDark ? AppColors.gold : AppColors.maroon;
+    final staff = ref.read(currentStaffProvider);
+    final isCloudConnected = ref.read(supabaseConnectionProvider);
     final moreDestinations = [
-      (index: 3, title: 'Bills & Invoices', icon: Icons.receipt_long_outlined),
-      (index: 4, title: 'Customers & Khata', icon: Icons.people_alt_outlined),
-      (index: 5, title: 'Menu Editor', icon: Icons.restaurant_menu_outlined),
-      (index: 6, title: 'Sales Reports', icon: Icons.bar_chart_outlined),
-      (index: 7, title: 'Staff & Payroll', icon: Icons.badge_outlined),
-      (index: 8, title: 'Settings', icon: Icons.settings_outlined),
+      (index: 3, title: 'Bills & Invoices', subtitle: 'Receipts & voids', icon: Icons.receipt_long_outlined),
+      (index: 4, title: 'Customers', subtitle: 'Khata & credit', icon: Icons.people_alt_outlined),
+      (index: 6, title: 'Sales Reports', subtitle: 'Daily & GST export', icon: Icons.bar_chart_rounded),
+      (index: 7, title: 'Staff & Payroll', subtitle: 'Attendance & wages', icon: Icons.badge_outlined),
+      (index: 8, title: 'Settings', subtitle: 'Brand, tables & cloud', icon: Icons.settings_outlined),
     ];
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      isScrollControlled: true,
+      backgroundColor: isDark ? AppColors.darkCard : AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                ...moreDestinations.map((d) {
-                  return ListTile(
-                    leading: Icon(d.icon, color: AppColors.primary),
-                    title: Text(
-                      d.title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      setState(() => _currentIndex = d.index);
-                    },
-                  );
-                }),
-                ListTile(
-                  leading: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
-                  title: const Text('Toggle Theme'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    ref.read(themeModeProvider.notifier).toggleTheme();
-                  },
-                ),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.lock_outline_rounded, color: Colors.redAccent),
-                  title: const Text(
-                    'Lock Terminal / Sign Out',
-                    style: TextStyle(fontWeight: FontWeight.w600, color: Colors.redAccent),
                   ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    ref.read(staffSessionProvider.notifier).logout();
-                  },
-                ),
-              ],
+                  const SizedBox(height: 14),
+                  // Active staff + cloud pill header
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.nightElevated : AppColors.cream,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.sand),
+                    ),
+                    child: Row(
+                      children: [
+                        const BrandLogo(size: 36, borderRadius: 9),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                staff.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                              ),
+                              Row(
+                                children: [
+                                  Text(
+                                    staff.roleDisplayName,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark ? AppColors.parchmentSecondary : AppColors.warmGray,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: isCloudConnected ? const Color(0xFF10B981) : Colors.orange,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    isCloudConnected ? 'Live' : 'Local',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: isCloudConnected ? const Color(0xFF10B981) : Colors.orange.shade700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            showDialog(context: context, builder: (_) => const StaffSwitchDialog());
+                          },
+                          child: const Text('Switch', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: moreDestinations.length,
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      mainAxisExtent: 68,
+                    ),
+                    itemBuilder: (_, idx) {
+                      final d = moreDestinations[idx];
+                      final isSelected = activeIndex == d.index;
+                      return InkWell(
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          setState(() => _currentIndex = d.index);
+                        },
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? accent.withValues(alpha: isDark ? 0.18 : 0.09)
+                                : (isDark ? AppColors.nightSurface : Colors.white),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: isSelected ? accent : (isDark ? AppColors.darkBorder : AppColors.border),
+                              width: isSelected ? 1.5 : 1,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Icon(d.icon, size: 18, color: accent),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      d.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isSelected
+                                            ? accent
+                                            : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                                      ),
+                                    ),
+                                    Text(
+                                      d.subtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: isDark ? AppColors.parchmentSecondary : AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 18),
+                          label: Text(isDark ? 'Light Mode' : 'Dark Mode'),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            ref.read(themeModeProvider.notifier).toggleTheme();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.expense,
+                            side: BorderSide(color: AppColors.expense.withValues(alpha: 0.4)),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: const Icon(Icons.lock_outline_rounded, size: 18),
+                          label: const Text('Lock Terminal'),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            ref.read(staffSessionProvider.notifier).logout();
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         );

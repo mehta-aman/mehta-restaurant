@@ -46,4 +46,31 @@ void main() {
       expect(find.text('T01'), findsOneWidget);
     });
   }
+
+  testWidgets('Mobile navigation bar switches to Menu and More -> Bills without overflow', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 780);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const ProviderScope(child: MehtaRestaurantApp()));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Menu'), findsOneWidget);
+    expect(find.text('More'), findsOneWidget);
+
+    await tester.tap(find.text('Menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('All'), findsWidgets);
+
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bills & Invoices'), findsOneWidget);
+
+    await tester.tap(find.text('Bills & Invoices'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bills'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

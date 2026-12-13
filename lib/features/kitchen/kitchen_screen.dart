@@ -136,7 +136,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                             isNarrow ? 10 : 20,
                             4,
                             isNarrow ? 10 : 20,
-                            16,
+                            isNarrow ? 96 : 24,
                           ),
                           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: isNarrow ? constraints.maxWidth : 380,
@@ -263,7 +263,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                   runSpacing: 4,
                   children: [
                     Text(
-                      ' Active Orders',
+                      '$activeCount Active Orders',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
@@ -277,7 +277,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          '🔥  Delayed >15m',
+                          '🔥 $delayedCount Delayed >15m',
                           style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.red),
                         ),
                       ),
@@ -314,7 +314,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        ' Active Tickets',
+                        '$activeCount Active Tickets',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -334,7 +334,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                           ),
                         ),
                         child: Text(
-                          '🔥  Delayed (>15m)',
+                          '🔥 $delayedCount Delayed (>15m)',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
