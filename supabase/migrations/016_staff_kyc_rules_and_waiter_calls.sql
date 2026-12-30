@@ -15,7 +15,7 @@ ALTER TABLE public.staff_profiles
 -- Make non-dashboard helpers non-terminal by default if already seeded
 UPDATE public.staff_profiles
   SET has_terminal_access = false
-  WHERE id IN ('s5', 's6', 's7', 's8')
+  WHERE staff_code IN ('s5', 's6', 's7', 's8')
      OR LOWER(COALESCE(full_name, '')) LIKE '%helper%';
 
 -- 2. RESTAURANT SETTINGS: DYNAMIC OWNER-CONFIGURED DASHBOARD RULES JSONB

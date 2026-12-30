@@ -28,6 +28,9 @@ class SupabaseService {
   static String? lastMenuError;
   static String? lastSettingsError;
   static const String _prefExtSettingsKey = 'mehta_settings_ext';
+  static Future<dynamic> supplierLedger(Map<String, dynamic> params) =>
+      _client!.rpc('supplier_ledger', params: params);
+
   static bool get requiresCloud => isInitialized || _configurationError;
   static bool get isInitialized => _client != null;
 

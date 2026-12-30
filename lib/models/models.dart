@@ -1169,6 +1169,7 @@ enum DashboardModule {
   menu(5, 'Menu & Guest QR', 'Items, collections & digital guest menu'),
   reports(6, 'Sales Reports', 'GST, daily totals & CSV exports'),
   staff(7, 'Staff & Payroll', 'KYC directory, attendance & salary payouts'),
+  suppliers(9, 'Suppliers', 'Vendor contacts, purchase bills & payments'),
   settings(8, 'Settings', 'Store brand, billing tax & cloud setup');
 
   final int tabIndex;

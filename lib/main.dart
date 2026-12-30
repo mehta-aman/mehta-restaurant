@@ -11,6 +11,7 @@ import 'models/models.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/tables/tables_screen.dart';
 import 'features/kitchen/kitchen_screen.dart';
+import 'features/suppliers/suppliers_screen.dart';
 import 'features/accounts/accounts_screen.dart';
 import 'features/menu/digital_menu_screen.dart';
 import 'features/menu/menu_management_screen.dart';
@@ -181,6 +182,7 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
       const ReportsScreen(),
       const StaffScreen(),
       const SettingsScreen(),
+      SuppliersScreen(key: ValueKey(currentStaff.id), staffId: currentStaff.id, restaurant: ref.watch(settingsProvider).restaurantName),
     ];
 
     final rawIndex = (_currentIndex >= 0 && _currentIndex < screens.length) ? _currentIndex : 0;
@@ -424,6 +426,7 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
       (index: 2, group: 'DAILY OPERATIONS', title: 'Orders', icon: Icons.soup_kitchen_rounded, badge: activeKotCount),
       (index: 3, group: 'DAILY OPERATIONS', title: 'Bills', icon: Icons.receipt_long_rounded, badge: 0),
       (index: 4, group: 'MANAGEMENT', title: 'Customers', icon: Icons.people_alt_rounded, badge: 0),
+      (index: 9, group: 'MANAGEMENT', title: 'Suppliers', icon: Icons.local_shipping_rounded, badge: 0),
       (index: 5, group: 'MANAGEMENT', title: 'Menu', icon: Icons.restaurant_menu_rounded, badge: 0),
       (index: 6, group: 'MANAGEMENT', title: 'Reports', icon: Icons.bar_chart_rounded, badge: 0),
       (index: 7, group: 'MANAGEMENT', title: 'Staff', icon: Icons.badge_rounded, badge: 0),
@@ -1095,6 +1098,7 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
     final allSecondaryDestinations = [
       (index: 3, title: 'Bills & Invoices', subtitle: 'Receipts & voids', icon: Icons.receipt_long_outlined),
       (index: 4, title: 'Customers', subtitle: 'Khata & credit', icon: Icons.people_alt_outlined),
+      (index: 9, title: 'Suppliers', subtitle: 'Bills & payments', icon: Icons.local_shipping_outlined),
       (index: 6, title: 'Sales Reports', subtitle: 'Daily & GST export', icon: Icons.bar_chart_rounded),
       (index: 7, title: 'Staff & Payroll', subtitle: 'Attendance & wages', icon: Icons.badge_outlined),
       (index: 8, title: 'Settings', subtitle: 'Brand, tables & cloud', icon: Icons.settings_outlined),

@@ -9,7 +9,7 @@ ALTER TABLE public.staff_profiles
 
 UPDATE public.staff_profiles
   SET has_terminal_access = false
-  WHERE id IN ('s5', 's6', 's7', 's8')
+  WHERE staff_code IN ('s5', 's6', 's7', 's8')
      OR LOWER(COALESCE(full_name, '')) LIKE '%helper%';
 
 ALTER TABLE public.restaurant_settings
